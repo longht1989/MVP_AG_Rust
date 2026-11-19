@@ -73,7 +73,7 @@ pub fn render_about_dialog(
                         ("serde / serde_json", "MIT OR Apache-2.0", "Xử lý tuần tự hóa cấu hình JSON & Session"),
                         ("rfd", "MIT", "Hộp thoại chọn tệp hệ thống Native"),
                         ("image", "MIT OR Apache-2.0", "Nạp và xử lý biểu tượng hình ảnh favicon/app.ico"),
-                        ("windows-sys", "MIT OR Apache-2.0", "Win32 API bindings (quản lý HWND, GDI, Clips)"),
+                        ("windows-sys", "MIT OR Apache-2.0", "Win32 API bindings (HWND, GDI, Clips & SEH Crash Diagnostics)"),
                         ("directories", "MIT OR Apache-2.0", "Xác định đường dẫn thư mục chuẩn hệ điều hành"),
                         ("tracing / subscriber", "MIT", "Ghi log chẩn đoán và theo dõi luồng thực thi"),
                         ("thiserror", "MIT OR Apache-2.0", "Định nghĩa cấu trúc lỗi chuẩn trong Rust"),

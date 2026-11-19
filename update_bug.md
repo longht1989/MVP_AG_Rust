@@ -32,6 +32,7 @@
 | **19** | **Publish source lên GitHub Private Repository** | Chưa có repository từ xa cho toàn bộ source Rust | Khởi tạo Git repo, cấu hình `.gitignore` chuẩn (loại trừ file nhị phân lớn, target/), tạo Private Repo `MVP_AG_Rust` qua GitHub API và push mã nguồn lên nhánh `main`, cập nhật toàn bộ `README.md` | ✅ Đã hoàn thành |
 | **20** | **Cập nhật giấy phép bản quyền lưu hành nội bộ (Internal Use Only)** | Cần ràng buộc tính chất bảo mật, nghiêm cấm phân phối bên ngoài | Tạo tệp `LICENSE` chuẩn song ngữ Anh - Việt, cập nhật điều khoản tại `README.md` gốc và `lumie-player/README.md`, cấu hình `publish = false`, `license = "Proprietary"` trong `Cargo.toml`, hiển thị nhãn nội bộ trong Media Inspector popup | ✅ Đã hoàn thành |
 | **21** | **Rà soát & Bổ sung giấy phép OSS (MIT, LGPL, GPL) + Thêm nút "About"** | Cần ghi nhận và tuân thủ các giấy phép nguồn mở bên thứ ba đang sử dụng | Tạo `THIRD_PARTY_LICENSES.md` tổng hợp 18 thành phần mã nguồn mở (MIT, Apache-2.0, LGPL-2.1, GPL-3.0), dẫn chiếu trong `LICENSE` & `README.md`, bổ sung nút `ⓘ About` trên toolbar điều hướng và popup `AboutDialog` hiển thị bản quyền nội bộ & credits OSS | ✅ Đã hoàn thành |
+| **22** | **Xử lý sự cố & Ghi log crash độc lập (Rust Panic + Windows SEH)** | Cần kiểm soát và chẩn đoán lỗi khi app crash, ghi ra file log riêng cho từng lần crash | Xây dựng module `crash_handler` bắt đa tầng: Rust Panic Hook (Backtrace đầy đủ) + Windows SEH (`SetUnhandledExceptionFilter` bắt crash native C/libmpv/DirectX). Ghi ra tệp `crash_YYYYMMDD_HHmmss.log` (ưu tiên cạnh file exe, fallback AppData), hiển thị Win32 `MessageBoxW`, tự động dọn dẹp giữ tối đa 20 file gần nhất | ✅ Đã hoàn thành |
 
 ---
 
@@ -63,3 +64,4 @@ Theo bản lộ trình 4 Phase trong [migration_plan_rust.md](file:///d:/LONGHT/
 - [x] Tạo Private Repository `MVP_AG_Rust` trên GitHub và đẩy mã nguồn lên nhánh `main`.
 - [x] Thiết lập giấy phép bản quyền độc quyền lưu hành nội bộ (`LICENSE`, `README.md`, `lumie-player/README.md`, `Cargo.toml`).
 - [x] Kiểm tra toàn bộ code dự án, tạo `THIRD_PARTY_LICENSES.md` ghi nhận toàn bộ giấy phép OSS (MIT, Apache-2.0, LGPL-2.1, GPL-3.0), thêm nút `ⓘ About` trên thanh navigation và hoàn thiện hộp thoại About LumiePlayer.
+- [x] Triển khai hệ thống Crash Handling đa tầng (Rust Panic + Windows SEH `SetUnhandledExceptionFilter`), ghi file log độc lập `crash_YYYYMMDD_HHmmss.log`, thông báo Win32 MessageBoxW, và tự động xoay vòng tối đa 20 file log.

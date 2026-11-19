@@ -11,6 +11,7 @@ mod utils;
 use app::LumieApp;
 
 fn main() -> eframe::Result<()> {
+    utils::crash_handler::setup_crash_handler();
     tracing_subscriber::fmt::init();
 
     let args: Vec<String> = std::env::args().collect();

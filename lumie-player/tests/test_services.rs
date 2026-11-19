@@ -67,3 +67,48 @@ async fn test_ffmpeg_service_probe_sample() {
         assert!(m.fps > 0.0);
     }
 }
+
+#[test]
+fn test_crash_handler_utilities() {
+    use lumie_player::utils::crash_handler::*;
+
+    // 1. Exception code formatting
+    assert_eq!(format_exception_code(0xC0000005), "0xC0000005 (EXCEPTION_ACCESS_VIOLATION)");
+    assert_eq!(format_exception_code(0xC00000FD), "0xC00000FD (EXCEPTION_STACK_OVERFLOW)");
+    assert_eq!(format_exception_code(0xC000001D), "0xC000001D (EXCEPTION_ILLEGAL_INSTRUCTION)");
+    assert_eq!(format_exception_code(0x12345678), "0x???????? (UNKNOWN_NATIVE_EXCEPTION)");
+
+    // 2. Timestamp formatting
+    let (file_ts, display_ts) = format_timestamp(std::time::SystemTime::UNIX_EPOCH);
+    assert_eq!(file_ts, "19700101_000000");
+    assert_eq!(display_ts, "1970-01-01 00:00:00 UTC");
+
+    // 3. Log retention logic
+    let temp_test_dir = std::env::temp_dir().join("lumie_test_crash_retention");
+    let _ = std::fs::remove_dir_all(&temp_test_dir);
+    std::fs::create_dir_all(&temp_test_dir).unwrap();
+
+    // Create 25 dummy crash files
+    for i in 1..=25 {
+        let name = format!("crash_20261120_{:06}.log", i);
+        let path = temp_test_dir.join(name);
+        std::fs::write(&path, b"dummy crash log").unwrap();
+    }
+
+    // Enforce keeping 20
+    enforce_log_retention(&temp_test_dir, 20);
+
+    let remaining: Vec<_> = std::fs::read_dir(&temp_test_dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .collect();
+    assert_eq!(remaining.len(), 20);
+
+    // Oldest 5 files (1..=5) must have been removed
+    assert!(!temp_test_dir.join("crash_20261120_000001.log").exists());
+    assert!(!temp_test_dir.join("crash_20261120_000005.log").exists());
+    assert!(temp_test_dir.join("crash_20261120_000006.log").exists());
+    assert!(temp_test_dir.join("crash_20261120_000025.log").exists());
+
+    let _ = std::fs::remove_dir_all(&temp_test_dir);
+}
