@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use lumie_player::models::*;
+use lumie_player::models::{AudioSource, LoopMode, ViewMode};
 use lumie_player::services::*;
 use lumie_player::utils::timecode::*;
 
