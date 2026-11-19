@@ -1,0 +1,37 @@
+## Rust / Cargo
+target/
+**/target/
+
+## Build and binary output directories
+bin/
+obj/
+[Bb]in/
+[Oo]bj/
+dist/*.zip
+dist/windows/*.exe
+dist/windows/*.dll
+dist/windows/*.pdb
+
+## Executables & Dynamic Libraries
+*.exe
+*.dll
+*.pdb
+
+## Visual Studio / VS Code / IDE
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+## Log files
+*.log
+crash.log
+
+## Windows Thumbs / Temp
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+test_shot.png
+**/test_shot.png

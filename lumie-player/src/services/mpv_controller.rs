@@ -1,0 +1,378 @@
+use std::ffi::{CStr, CString};
+use std::ptr;
+use libmpv_sys::*;
+use crate::utils::error::{LumieError, Result};
+
+pub struct MpvController {
+    handle: *mut mpv_handle,
+    pub is_loaded: bool,
+    pub is_paused: bool,
+    pub duration: f64,
+    pub time_pos: f64,
+    pub fps: f64,
+    pub is_ended: bool,
+    pub zoom_factor: f64,
+    pub pan_x: f64,
+    pub pan_y: f64,
+    pub current_file: String,
+}
+
+unsafe impl Send for MpvController {}
+unsafe impl Sync for MpvController {}
+
+impl MpvController {
+    pub fn new() -> Result<Self> {
+        unsafe {
+            let handle = mpv_create();
+            if handle.is_null() {
+                return Err(LumieError::Mpv(-1, "Failed to create mpv handle".to_string()));
+            }
+
+            set_str_property(handle, "keep-open", "always")?;
+            set_str_property(handle, "hwdec", "auto-safe")?;
+            set_str_property(handle, "vo", "null")?;
+
+            let err = mpv_initialize(handle);
+            if err < 0 {
+                mpv_terminate_destroy(handle);
+                return Err(LumieError::Mpv(err, "Failed to initialize mpv".to_string()));
+            }
+
+            observe_prop(handle, "time-pos", mpv_format_MPV_FORMAT_DOUBLE, 1)?;
+            observe_prop(handle, "duration", mpv_format_MPV_FORMAT_DOUBLE, 2)?;
+            observe_prop(handle, "pause", mpv_format_MPV_FORMAT_FLAG, 3)?;
+            observe_prop(handle, "estimated-vf-fps", mpv_format_MPV_FORMAT_DOUBLE, 4)?;
+            observe_prop(handle, "eof-reached", mpv_format_MPV_FORMAT_FLAG, 5)?;
+
+            Ok(Self {
+                handle,
+                is_loaded: false,
+                is_paused: true,
+                duration: 0.0,
+                time_pos: 0.0,
+                fps: 0.0,
+                is_ended: false,
+                zoom_factor: 1.0,
+                pan_x: 0.0,
+                pan_y: 0.0,
+                current_file: String::new(),
+            })
+        }
+    }
+
+    pub fn raw_handle(&self) -> *mut mpv_handle {
+        self.handle
+    }
+
+    pub fn load_file(&mut self, path: &str) -> Result<()> {
+        let normalized = path.replace('\\', "/");
+        let cmd = format!("loadfile \"{}\" replace", normalized);
+        self.command_string(&cmd)?;
+        self.current_file = path.to_string();
+        self.is_loaded = false;
+        self.is_ended = false;
+        self.reset_zoom()?;
+        Ok(())
+    }
+
+    pub fn play(&mut self) -> Result<()> {
+        self.set_bool_property("pause", false)?;
+        self.is_paused = false;
+        Ok(())
+    }
+
+    pub fn pause(&mut self) -> Result<()> {
+        self.set_bool_property("pause", true)?;
+        self.is_paused = true;
+        Ok(())
+    }
+
+    pub fn toggle_pause(&mut self) -> Result<()> {
+        if self.is_paused {
+            self.play()
+        } else {
+            self.pause()
+        }
+    }
+
+    pub fn seek(&mut self, seconds: f64, exact: bool) -> Result<()> {
+        let flag = if exact { "absolute+exact" } else { "absolute" };
+        let cmd = format!("seek {:.3} {}", seconds.max(0.0), flag);
+        let _ = self.command_string(&cmd);
+        self.time_pos = seconds.max(0.0);
+        self.is_ended = false;
+        Ok(())
+    }
+
+    pub fn seek_relative(&mut self, delta: f64) -> Result<()> {
+        let cmd = format!("seek {:.3} relative+exact", delta);
+        let _ = self.command_string(&cmd);
+        self.is_ended = false;
+        Ok(())
+    }
+
+    pub fn frame_step(&mut self) -> Result<()> {
+        self.pause()?;
+        self.command_string("frame-step")?;
+        self.is_ended = false;
+        if let Ok(pos) = self.get_double_property("time-pos") {
+            self.time_pos = pos;
+        }
+        Ok(())
+    }
+
+    pub fn frame_back_step(&mut self) -> Result<()> {
+        self.pause()?;
+        self.command_string("frame-back-step")?;
+        self.is_ended = false;
+        if let Ok(pos) = self.get_double_property("time-pos") {
+            self.time_pos = pos;
+        }
+        Ok(())
+    }
+
+    pub fn set_speed(&mut self, speed: f64) -> Result<()> {
+        self.set_double_property("speed", speed.clamp(0.1, 8.0))
+    }
+
+    pub fn set_volume(&mut self, volume: f64) -> Result<()> {
+        self.set_double_property("volume", volume.clamp(0.0, 100.0))
+    }
+
+    pub fn set_mute(&mut self, mute: bool) -> Result<()> {
+        self.set_bool_property("mute", mute)
+    }
+
+    pub fn set_loop_range(&mut self, start: Option<f64>, end: Option<f64>) -> Result<()> {
+        match start {
+            Some(s) => self.set_str_property("ab-loop-a", &format!("{:.3}", s))?,
+            None => self.set_str_property("ab-loop-a", "no")?,
+        }
+        match end {
+            Some(e) => self.set_str_property("ab-loop-b", &format!("{:.3}", e))?,
+            None => self.set_str_property("ab-loop-b", "no")?,
+        }
+        Ok(())
+    }
+
+    pub fn adjust_zoom(&mut self, step_multiplier: f64) -> Result<()> {
+        let new_factor = (self.zoom_factor * step_multiplier).clamp(0.25, 5.0);
+        self.set_zoom_factor(new_factor)
+    }
+
+    pub fn set_zoom_factor(&mut self, factor: f64) -> Result<()> {
+        let clamped = factor.clamp(0.25, 5.0);
+        self.zoom_factor = (clamped * 1000.0).round() / 1000.0;
+        let log2_zoom = self.zoom_factor.log2();
+        self.set_str_property("video-zoom", &format!("{:.3}", log2_zoom))
+    }
+
+    pub fn set_pan(&mut self, x: f64, y: f64) -> Result<()> {
+        self.pan_x = x.clamp(-3.0, 3.0);
+        self.pan_y = y.clamp(-3.0, 3.0);
+        self.set_str_property("video-pan-x", &format!("{:.3}", self.pan_x))?;
+        self.set_str_property("video-pan-y", &format!("{:.3}", self.pan_y))?;
+        Ok(())
+    }
+
+    pub fn reset_zoom(&mut self) -> Result<()> {
+        self.zoom_factor = 1.0;
+        self.pan_x = 0.0;
+        self.pan_y = 0.0;
+        self.set_str_property("video-zoom", "0")?;
+        self.set_str_property("video-pan-x", "0")?;
+        self.set_str_property("video-pan-y", "0")?;
+        Ok(())
+    }
+
+    pub fn command_string(&self, cmd: &str) -> Result<()> {
+        let c_cmd = CString::new(cmd).map_err(|_| LumieError::InvalidOperation("Invalid command string".to_string()))?;
+        unsafe {
+            let err = mpv_command_string(self.handle, c_cmd.as_ptr());
+            if err < 0 {
+                return Err(LumieError::Mpv(err, format!("mpv command '{}' failed", cmd)));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn set_str_property(&self, name: &str, val: &str) -> Result<()> {
+        unsafe {
+            set_str_property(self.handle, name, val)
+        }
+    }
+
+    pub fn set_bool_property(&self, name: &str, val: bool) -> Result<()> {
+        let c_name = CString::new(name).map_err(|_| LumieError::InvalidOperation("Invalid property name".to_string()))?;
+        let mut flag: i32 = if val { 1 } else { 0 };
+        unsafe {
+            let err = mpv_set_property(self.handle, c_name.as_ptr(), mpv_format_MPV_FORMAT_FLAG, &mut flag as *mut _ as *mut _);
+            if err < 0 {
+                return Err(LumieError::Mpv(err, format!("Failed to set property '{}'", name)));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn set_int_property(&self, name: &str, mut val: i64) -> Result<()> {
+        let c_name = CString::new(name).map_err(|_| LumieError::InvalidOperation("Invalid property name".to_string()))?;
+        unsafe {
+            let err = mpv_set_property(self.handle, c_name.as_ptr(), mpv_format_MPV_FORMAT_INT64, &mut val as *mut _ as *mut _);
+            if err < 0 {
+                return Err(LumieError::Mpv(err, format!("Failed to set property '{}'", name)));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn attach_wid(&mut self, hwnd: isize) -> Result<()> {
+        self.set_str_property("vo", "gpu")?;
+        self.set_str_property("gpu-api", "d3d11")?;
+        self.set_str_property("gpu-context", "d3d11")?;
+        self.set_str_property("d3d11-flip", "no")?;
+        self.set_int_property("wid", hwnd as i64)?;
+        Ok(())
+    }
+
+    pub fn set_double_property(&self, name: &str, mut val: f64) -> Result<()> {
+        let c_name = CString::new(name).map_err(|_| LumieError::InvalidOperation("Invalid property name".to_string()))?;
+        unsafe {
+            let err = mpv_set_property(self.handle, c_name.as_ptr(), mpv_format_MPV_FORMAT_DOUBLE, &mut val as *mut _ as *mut _);
+            if err < 0 {
+                return Err(LumieError::Mpv(err, format!("Failed to set property '{}'", name)));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn get_double_property(&self, name: &str) -> Result<f64> {
+        let c_name = CString::new(name).map_err(|_| LumieError::InvalidOperation("Invalid property name".to_string()))?;
+        let mut val: f64 = 0.0;
+        unsafe {
+            let err = mpv_get_property(self.handle, c_name.as_ptr(), mpv_format_MPV_FORMAT_DOUBLE, &mut val as *mut _ as *mut _);
+            if err < 0 {
+                return Err(LumieError::Mpv(err, format!("Failed to get property '{}'", name)));
+            }
+        }
+        Ok(val)
+    }
+
+    pub fn get_bool_property(&self, name: &str) -> Result<bool> {
+        let c_name = CString::new(name).map_err(|_| LumieError::InvalidOperation("Invalid property name".to_string()))?;
+        let mut val: i32 = 0;
+        unsafe {
+            let err = mpv_get_property(self.handle, c_name.as_ptr(), mpv_format_MPV_FORMAT_FLAG, &mut val as *mut _ as *mut _);
+            if err < 0 {
+                return Err(LumieError::Mpv(err, format!("Failed to get property '{}'", name)));
+            }
+        }
+        Ok(val != 0)
+    }
+
+    pub fn poll_events(&mut self) {
+        unsafe {
+            loop {
+                let event_ptr = mpv_wait_event(self.handle, 0.0);
+                if event_ptr.is_null() {
+                    break;
+                }
+                let event = &*event_ptr;
+                if event.event_id == mpv_event_id_MPV_EVENT_NONE {
+                    break;
+                }
+
+                match event.event_id {
+                    mpv_event_id_MPV_EVENT_FILE_LOADED => {
+                        self.is_loaded = true;
+                        self.is_ended = false;
+                        if let Ok(dur) = self.get_double_property("duration") {
+                            self.duration = dur;
+                        }
+                        if let Ok(fps) = self.get_double_property("estimated-vf-fps") {
+                            if fps > 0.0 {
+                                self.fps = fps;
+                            }
+                        }
+                    }
+                    mpv_event_id_MPV_EVENT_END_FILE => {
+                        self.is_ended = true;
+                    }
+                    mpv_event_id_MPV_EVENT_PROPERTY_CHANGE => {
+                        let prop = &*(event.data as *mut mpv_event_property);
+                        let name = CStr::from_ptr(prop.name).to_string_lossy();
+                        match name.as_ref() {
+                            "time-pos" => {
+                                if prop.format == mpv_format_MPV_FORMAT_DOUBLE && !prop.data.is_null() {
+                                    self.time_pos = *(prop.data as *const f64);
+                                }
+                            }
+                            "duration" => {
+                                if prop.format == mpv_format_MPV_FORMAT_DOUBLE && !prop.data.is_null() {
+                                    self.duration = *(prop.data as *const f64);
+                                }
+                            }
+                            "pause" => {
+                                if prop.format == mpv_format_MPV_FORMAT_FLAG && !prop.data.is_null() {
+                                    self.is_paused = *(prop.data as *const i32) != 0;
+                                }
+                            }
+                            "estimated-vf-fps" => {
+                                if prop.format == mpv_format_MPV_FORMAT_DOUBLE && !prop.data.is_null() {
+                                    let fps = *(prop.data as *const f64);
+                                    if fps > 0.0 {
+                                        self.fps = fps;
+                                    }
+                                }
+                            }
+                            "eof-reached" => {
+                                if prop.format == mpv_format_MPV_FORMAT_FLAG && !prop.data.is_null() {
+                                    let eof = *(prop.data as *const i32) != 0;
+                                    if eof {
+                                        self.is_ended = true;
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+impl Drop for MpvController {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe {
+                let _ = self.command_string("stop");
+                mpv_terminate_destroy(self.handle);
+                self.handle = ptr::null_mut();
+            }
+        }
+    }
+}
+
+unsafe fn set_str_property(handle: *mut mpv_handle, name: &str, val: &str) -> Result<()> {
+    let c_name = CString::new(name).map_err(|_| LumieError::InvalidOperation("Invalid property name".to_string()))?;
+    let c_val = CString::new(val).map_err(|_| LumieError::InvalidOperation("Invalid property value".to_string()))?;
+    unsafe {
+        let err = mpv_set_property_string(handle, c_name.as_ptr(), c_val.as_ptr());
+        if err < 0 {
+            return Err(LumieError::Mpv(err, format!("Failed to set property '{}' to '{}'", name, val)));
+        }
+    }
+    Ok(())
+}
+
+unsafe fn observe_prop(handle: *mut mpv_handle, name: &str, format: mpv_format, id: u64) -> Result<()> {
+    let c_name = CString::new(name).map_err(|_| LumieError::InvalidOperation("Invalid property name".to_string()))?;
+    unsafe {
+        let err = mpv_observe_property(handle, id, c_name.as_ptr(), format);
+        if err < 0 {
+            return Err(LumieError::Mpv(err, format!("Failed to observe property '{}'", name)));
+        }
+    }
+    Ok(())
+}

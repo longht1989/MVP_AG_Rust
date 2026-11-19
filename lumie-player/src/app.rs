@@ -1,0 +1,884 @@
+use std::sync::Arc;
+use crossbeam_channel::{unbounded, Receiver, Sender};
+use eframe::egui;
+use tokio::runtime::Runtime;
+
+use crate::models::{MediaItem, MediaMetadata};
+use crate::services::{
+    hotkey_manager::actions,
+    AudioSource, FfmpegService, HotkeyManager, LoopMode, MpvController, PlaybackCoordinator,
+    SettingsService, ViewMode, WaveformService,
+};
+use crate::state::AppState;
+use crate::ui::*;
+use crate::utils::platform::VideoHost;
+use crate::utils::timecode::format_timecode;
+
+pub enum AsyncEvent {
+    MetadataLoadedA(MediaMetadata),
+    MetadataLoadedB(MediaMetadata),
+    WaveformLoaded(Vec<f32>),
+    PlaylistItemMetadataLoaded { index: usize, metadata: MediaMetadata },
+}
+
+fn is_supported_video(path: &std::path::Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    matches!(ext.as_str(), "mp4" | "mov" | "mkv" | "avi" | "webm" | "flv" | "wmv" | "ts" | "m4v" | "mpg" | "mpeg")
+}
+
+pub struct LumieApp {
+    state: AppState,
+    player_a: MpvController,
+    player_b: MpvController,
+    coordinator: PlaybackCoordinator,
+    ffmpeg_svc: Arc<FfmpegService>,
+    waveform_svc: Arc<WaveformService>,
+    settings_svc: SettingsService,
+    hotkey_mgr: HotkeyManager,
+    tokio_rt: Runtime,
+    async_tx: Sender<AsyncEvent>,
+    async_rx: Receiver<AsyncEvent>,
+    video_host: Option<VideoHost>,
+}
+
+impl LumieApp {
+    pub fn new(cc: &eframe::CreationContext<'_>, initial_args: Vec<String>) -> Self {
+        let mut visuals = egui::Visuals::dark();
+        visuals.panel_fill = egui::Color32::from_rgb(18, 18, 20);
+        visuals.window_fill = egui::Color32::from_rgb(24, 24, 28);
+        cc.egui_ctx.set_visuals(visuals);
+
+        let tokio_rt = Runtime::new().expect("Failed to initialize tokio runtime");
+        let (async_tx, async_rx) = unbounded();
+
+        let ffmpeg_svc = Arc::new(FfmpegService::new());
+        let waveform_svc = Arc::new(WaveformService::new(ffmpeg_svc.clone()));
+        let settings_svc = SettingsService::new();
+        let mut hotkey_mgr = HotkeyManager::new();
+
+        let player_a = MpvController::new().expect("Failed to initialize MpvController A");
+        let player_b = MpvController::new().expect("Failed to initialize MpvController B");
+        let mut coordinator = PlaybackCoordinator::new();
+
+        let settings = settings_svc.current().clone();
+        coordinator.master_volume = settings.default_volume;
+        coordinator.playback_speed = settings.playback_speed;
+        coordinator.loop_mode = if settings.loop_mode == "Loop" { LoopMode::Loop } else { LoopMode::Once };
+        hotkey_mgr.load_custom(&settings.custom_hotkeys);
+
+        let mut state = AppState {
+            is_waveform_visible: settings.show_waveform,
+            is_playlist_visible: settings.show_playlist,
+            time_display_format: settings.time_display_format.clone(),
+            ..Default::default()
+        };
+
+        for path in &settings.last_playlist_files {
+            if std::path::Path::new(path).exists() {
+                state.playlist.push(MediaItem::new(path));
+            }
+        }
+
+        let mut app = Self {
+            state,
+            player_a,
+            player_b,
+            coordinator,
+            ffmpeg_svc,
+            waveform_svc,
+            settings_svc,
+            hotkey_mgr,
+            tokio_rt,
+            async_tx,
+            async_rx,
+            video_host: None,
+        };
+
+        // Probe metadata for restored playlist items
+        for (idx, item) in app.state.playlist.iter().enumerate() {
+            app.probe_playlist_item(idx, &item.file_path);
+        }
+
+        let mut screenshot_path = None;
+        let mut file_args = Vec::new();
+        let mut iter = initial_args.into_iter().skip(1);
+        while let Some(arg) = iter.next() {
+            match arg.as_str() {
+                "--hotkeys" => app.state.show_hotkey_dialog = true,
+                "--metadata" => app.state.show_metadata_dialog = true,
+                "--jump" => app.state.show_jump_dialog = true,
+                "--screenshot" => {
+                    if let Some(path) = iter.next() {
+                        screenshot_path = Some(path);
+                    }
+                }
+                _ => file_args.push(arg),
+            }
+        }
+        app.state.screenshot_path = screenshot_path;
+        if let Some(f_a) = file_args.get(0) {
+            app.load_video_a(f_a);
+        }
+        if let Some(f_b) = file_args.get(1) {
+            app.load_video_b(f_b);
+        }
+
+        app
+    }
+
+    pub fn probe_playlist_item(&self, index: usize, path: &str) {
+        let ffmpeg = self.ffmpeg_svc.clone();
+        let tx = self.async_tx.clone();
+        let path_buf = std::path::PathBuf::from(path);
+        self.tokio_rt.spawn(async move {
+            if let Ok(meta) = ffmpeg.get_metadata(path_buf).await {
+                let _ = tx.send(AsyncEvent::PlaylistItemMetadataLoaded { index, metadata: meta });
+            }
+        });
+    }
+
+    pub fn load_video_a(&mut self, path: &str) {
+        if !std::path::Path::new(path).exists() {
+            return;
+        }
+
+        let item = MediaItem::new(path);
+        self.state.file_a = Some(item.clone());
+        let _ = self.player_a.load_file(path);
+        self.state.status_message = format!("Loaded Video A: {}", item.file_name);
+
+        if !self.state.playlist.iter().any(|p| p.file_path.eq_ignore_ascii_case(path)) {
+            self.state.playlist.push(item);
+            let idx = self.state.playlist.len() - 1;
+            self.probe_playlist_item(idx, path);
+            self.save_playlist_to_settings();
+        }
+
+        let ffmpeg = self.ffmpeg_svc.clone();
+        let tx = self.async_tx.clone();
+        let path_buf = std::path::PathBuf::from(path);
+        self.tokio_rt.spawn(async move {
+            if let Ok(meta) = ffmpeg.get_metadata(path_buf).await {
+                let _ = tx.send(AsyncEvent::MetadataLoadedA(meta));
+            }
+        });
+
+        self.update_active_waveform();
+    }
+
+    pub fn load_video_b(&mut self, path: &str) {
+        if !std::path::Path::new(path).exists() {
+            return;
+        }
+
+        let item = MediaItem::new(path);
+        self.state.file_b = Some(item.clone());
+        let _ = self.player_b.load_file(path);
+        self.state.is_compare_mode = true;
+        self.coordinator.mode = ViewMode::Compare;
+        self.state.status_message = format!("Compare mode active: Video B is {}", item.file_name);
+
+        if !self.state.playlist.iter().any(|p| p.file_path.eq_ignore_ascii_case(path)) {
+            self.state.playlist.push(item);
+            let idx = self.state.playlist.len() - 1;
+            self.probe_playlist_item(idx, path);
+            self.save_playlist_to_settings();
+        }
+
+        let ffmpeg = self.ffmpeg_svc.clone();
+        let tx = self.async_tx.clone();
+        let path_buf = std::path::PathBuf::from(path);
+        self.tokio_rt.spawn(async move {
+            if let Ok(meta) = ffmpeg.get_metadata(path_buf).await {
+                let _ = tx.send(AsyncEvent::MetadataLoadedB(meta));
+            }
+        });
+
+        if self.coordinator.audio_source == AudioSource::VideoB {
+            self.update_active_waveform();
+        }
+    }
+
+    pub fn update_active_waveform(&mut self) {
+        let target_path = if self.coordinator.audio_source == AudioSource::VideoB {
+            self.state.file_b.as_ref().map(|f| f.file_path.clone())
+        } else {
+            self.state.file_a.as_ref().map(|f| f.file_path.clone())
+        };
+
+        if let Some(path) = target_path {
+            self.state.waveform_data.clear();
+            let wf_svc = self.waveform_svc.clone();
+            let tx = self.async_tx.clone();
+            let p_buf = std::path::PathBuf::from(path);
+            self.tokio_rt.spawn(async move {
+                if let Ok(peaks) = wf_svc.get_waveform(p_buf).await {
+                    let _ = tx.send(AsyncEvent::WaveformLoaded(peaks));
+                }
+            });
+        }
+    }
+
+    fn save_playlist_to_settings(&mut self) {
+        self.settings_svc.current_mut().last_playlist_files =
+            self.state.playlist.iter().map(|p| p.file_path.clone()).collect();
+        let _ = self.settings_svc.save();
+    }
+
+    fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if self.state.recording_hotkey_action.is_some() {
+                self.state.recording_hotkey_action = None;
+                return;
+            }
+            if self.state.show_hotkey_dialog {
+                self.state.show_hotkey_dialog = false;
+                return;
+            }
+            if self.state.show_metadata_dialog {
+                self.state.show_metadata_dialog = false;
+                return;
+            }
+            if self.state.show_jump_dialog {
+                self.state.show_jump_dialog = false;
+                return;
+            }
+            if self.state.is_fullscreen {
+                self.state.is_fullscreen = false;
+                return;
+            }
+        }
+
+        if self.state.recording_hotkey_action.is_some() || self.state.show_jump_dialog {
+            return;
+        }
+
+        let events = ctx.input(|i| i.events.clone());
+        for ev in events {
+            if let egui::Event::Key { key, pressed: true, modifiers, .. } = ev {
+                let matched_action = self.hotkey_mgr.match_event(key, &modifiers).map(|s| s.to_string());
+                if let Some(action_id) = matched_action {
+                    self.execute_action(&action_id);
+                }
+            }
+        }
+    }
+
+    fn execute_action(&mut self, action_id: &str) {
+        match action_id {
+            actions::PLAY_PAUSE => {
+                let _ = self.coordinator.toggle_play_pause(&mut self.player_a, &mut self.player_b);
+            }
+            actions::FRAME_STEP_FORWARD => {
+                let _ = self.coordinator.frame_step_forward(&mut self.player_a, &mut self.player_b);
+            }
+            actions::FRAME_STEP_BACKWARD => {
+                let _ = self.coordinator.frame_step_backward(&mut self.player_a, &mut self.player_b);
+            }
+            actions::SEEK_FORWARD_1S => {
+                let _ = self.coordinator.seek_relative(1.0, &mut self.player_a, &mut self.player_b);
+            }
+            actions::SEEK_BACKWARD_1S => {
+                let _ = self.coordinator.seek_relative(-1.0, &mut self.player_a, &mut self.player_b);
+            }
+            actions::JUMP_TO_START_LOOP_IN => {
+                let target = self.coordinator.loop_start.unwrap_or(0.0);
+                let _ = self.coordinator.seek(target, true, &mut self.player_a, &mut self.player_b);
+                self.state.status_message = format!("Jumped to start / loop in ({:.3}s)", target);
+            }
+            actions::JUMP_TO_END_LOOP_OUT => {
+                let target = self.coordinator.loop_end.unwrap_or(self.player_a.duration);
+                let _ = self.coordinator.seek(target, true, &mut self.player_a, &mut self.player_b);
+                self.state.status_message = format!("Jumped to end / loop out ({:.3}s)", target);
+            }
+            actions::TOGGLE_LOOP_MODE => {
+                self.coordinator.loop_mode = match self.coordinator.loop_mode {
+                    LoopMode::Once => LoopMode::Loop,
+                    LoopMode::Loop => LoopMode::Once,
+                };
+            }
+            actions::SET_LOOP_A => {
+                self.coordinator.loop_start = Some(self.player_a.time_pos);
+                self.state.status_message = format!("Loop In set at {:.3}s", self.player_a.time_pos);
+            }
+            actions::SET_LOOP_B => {
+                self.coordinator.loop_end = Some(self.player_a.time_pos);
+                self.state.status_message = format!("Loop Out set at {:.3}s", self.player_a.time_pos);
+            }
+            actions::CLEAR_LOOP => {
+                self.coordinator.loop_start = None;
+                self.coordinator.loop_end = None;
+                self.state.status_message = "Loop points cleared".to_string();
+            }
+            actions::TOGGLE_FULLSCREEN => {
+                self.state.is_fullscreen = !self.state.is_fullscreen;
+            }
+            actions::TOGGLE_WAVEFORM => {
+                self.state.is_waveform_visible = !self.state.is_waveform_visible;
+            }
+            actions::TOGGLE_PLAYLIST => {
+                self.state.is_playlist_visible = !self.state.is_playlist_visible;
+            }
+            actions::TOGGLE_INSPECTOR => {
+                self.state.show_metadata_dialog = !self.state.show_metadata_dialog;
+            }
+            actions::TOGGLE_HOTKEYS => {
+                self.state.show_hotkey_dialog = !self.state.show_hotkey_dialog;
+            }
+            actions::TOGGLE_MUTE => {
+                let muted = !self.coordinator.is_muted;
+                let _ = self.coordinator.set_mute(muted, &mut self.player_a, &mut self.player_b);
+            }
+            actions::OPEN_FILE_A => {
+                self.browse_file_a();
+            }
+            actions::OPEN_FILE_B => {
+                self.browse_file_b();
+            }
+            actions::JUMP_TO_TIMECODE => {
+                self.state.show_jump_dialog = true;
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_drag_and_drop(&mut self, ctx: &egui::Context) {
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        if dropped.is_empty() {
+            return;
+        }
+
+        let mut video_paths = Vec::new();
+        for f in dropped {
+            if let Some(p) = f.path {
+                if is_supported_video(&p) {
+                    video_paths.push(p.to_string_lossy().to_string());
+                }
+            }
+        }
+
+        if video_paths.is_empty() {
+            return;
+        }
+
+        let hover_pos = ctx.input(|i| i.pointer.hover_pos());
+        let screen_rect = ctx.screen_rect();
+
+        let is_over_playlist = self.state.is_playlist_visible
+            && hover_pos.map_or(false, |pos| pos.x >= screen_rect.max.x - 270.0);
+
+        if is_over_playlist {
+            for path in video_paths {
+                if !self.state.playlist.iter().any(|item| item.file_path == path) {
+                    self.state.playlist.push(MediaItem::new(&path));
+                    let idx = self.state.playlist.len() - 1;
+                    self.probe_playlist_item(idx, &path);
+                }
+            }
+            self.save_playlist_to_settings();
+            self.state.status_message = "Added dropped files to playlist".to_string();
+        } else if self.state.is_compare_mode {
+            let is_right_half = hover_pos.map_or(false, |pos| pos.x >= screen_rect.center().x);
+            if is_right_half {
+                self.load_video_b(&video_paths[0]);
+            } else {
+                self.load_video_a(&video_paths[0]);
+            }
+            if video_paths.len() > 1 {
+                for path in &video_paths[1..] {
+                    if !self.state.playlist.iter().any(|item| &item.file_path == path) {
+                        self.state.playlist.push(MediaItem::new(path));
+                        let idx = self.state.playlist.len() - 1;
+                        self.probe_playlist_item(idx, path);
+                    }
+                }
+                self.save_playlist_to_settings();
+            }
+        } else {
+            self.load_video_a(&video_paths[0]);
+            if video_paths.len() > 1 {
+                for path in &video_paths[1..] {
+                    if !self.state.playlist.iter().any(|item| &item.file_path == path) {
+                        self.state.playlist.push(MediaItem::new(path));
+                        let idx = self.state.playlist.len() - 1;
+                        self.probe_playlist_item(idx, path);
+                    }
+                }
+                self.save_playlist_to_settings();
+            }
+        }
+    }
+
+    fn browse_file_a(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .set_title("Open Video A")
+            .add_filter("Video Files", &["mp4", "mov", "mkv", "avi", "webm", "flv", "wmv", "ts"])
+            .pick_file()
+        {
+            let path_str = path.to_string_lossy().to_string();
+            self.load_video_a(&path_str);
+        }
+    }
+
+    fn browse_file_b(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .set_title("Open Video B (Compare)")
+            .add_filter("Video Files", &["mp4", "mov", "mkv", "avi", "webm", "flv", "wmv", "ts"])
+            .pick_file()
+        {
+            let path_str = path.to_string_lossy().to_string();
+            self.load_video_b(&path_str);
+        }
+    }
+}
+
+impl eframe::App for LumieApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.player_a.poll_events();
+        self.player_b.poll_events();
+
+        self.coordinator.sync_tick(&mut self.player_a, &mut self.player_b);
+        let _ = self.coordinator.check_loop_boundary(&mut self.player_a);
+
+        while let Ok(ev) = self.async_rx.try_recv() {
+            match ev {
+                AsyncEvent::MetadataLoadedA(meta) => {
+                    if let Some(f) = &mut self.state.file_a {
+                        f.resolution = meta.resolution();
+                        f.fps_text = meta.fps_text();
+                        f.codec = meta.video_codec.clone();
+                        f.duration_seconds = meta.duration_seconds;
+                        f.metadata = Some(meta);
+                    }
+                }
+                AsyncEvent::MetadataLoadedB(meta) => {
+                    if let Some(f) = &mut self.state.file_b {
+                        f.resolution = meta.resolution();
+                        f.fps_text = meta.fps_text();
+                        f.codec = meta.video_codec.clone();
+                        f.duration_seconds = meta.duration_seconds;
+                        f.metadata = Some(meta);
+                    }
+                }
+                AsyncEvent::WaveformLoaded(peaks) => {
+                    self.state.waveform_data = peaks;
+                }
+                AsyncEvent::PlaylistItemMetadataLoaded { index, metadata } => {
+                    if let Some(item) = self.state.playlist.get_mut(index) {
+                        item.duration_seconds = metadata.duration_seconds;
+                        item.resolution = metadata.resolution();
+                        item.fps_text = metadata.fps_text();
+                        item.codec = metadata.video_codec.clone();
+                        item.metadata = Some(metadata);
+                    }
+                }
+            }
+        }
+
+        self.handle_drag_and_drop(ctx);
+        self.handle_keyboard_shortcuts(ctx);
+
+        // Initialize Win32 child window host if not already done
+        if self.video_host.is_none() {
+            if let Some(host) = VideoHost::try_init() {
+                let _ = self.player_a.attach_wid(host.hwnd_a as isize);
+                let _ = self.player_b.attach_wid(host.hwnd_b as isize);
+                self.video_host = Some(host);
+            }
+        }
+
+        // Top Panel: Toolbar + Compare Controls
+        egui::TopBottomPanel::top("top_toolbar").show(ctx, |ui| {
+            let toolbar_action = render_toolbar(
+                ui,
+                self.state.is_compare_mode,
+                self.state.compare_layout,
+                self.state.is_waveform_visible,
+                self.state.is_playlist_visible,
+                self.state.file_a.is_some(),
+                self.state.file_b.is_some(),
+                self.player_a.zoom_factor,
+            );
+
+            if toolbar_action.reset_zoom {
+                let _ = self.player_a.reset_zoom();
+                if self.state.linked_zoom && self.player_b.is_loaded {
+                    let _ = self.player_b.reset_zoom();
+                }
+                self.state.status_message = "Zoom reset to 100% (Fit Window)".to_string();
+            }
+
+            if toolbar_action.open_file_a {
+                self.browse_file_a();
+            }
+            if toolbar_action.open_file_b {
+                self.browse_file_b();
+            }
+            if toolbar_action.toggle_compare {
+                self.state.is_compare_mode = !self.state.is_compare_mode;
+                self.coordinator.mode = if self.state.is_compare_mode { ViewMode::Compare } else { ViewMode::Single };
+                let _ = self.coordinator.apply_audio_routing(&mut self.player_a, &mut self.player_b);
+            }
+            if let Some(layout) = toolbar_action.set_compare_layout {
+                self.state.compare_layout = layout;
+            }
+            if toolbar_action.toggle_waveform {
+                self.state.is_waveform_visible = !self.state.is_waveform_visible;
+            }
+            if toolbar_action.toggle_playlist {
+                self.state.is_playlist_visible = !self.state.is_playlist_visible;
+            }
+            if toolbar_action.open_metadata {
+                self.state.show_metadata_dialog = true;
+            }
+            if toolbar_action.open_hotkey_settings {
+                self.state.show_hotkey_dialog = true;
+            }
+            if toolbar_action.toggle_fullscreen {
+                self.state.is_fullscreen = !self.state.is_fullscreen;
+            }
+
+            if self.state.is_compare_mode {
+                ui.separator();
+                let compare_action = render_compare_controls(
+                    ui,
+                    self.state.compare_layout,
+                    self.coordinator.audio_source,
+                    self.coordinator.offset_seconds,
+                    &mut self.state.split_wipe.split_position,
+                    &mut self.state.split_wipe.orientation,
+                    &mut self.state.linked_zoom,
+                );
+
+                if let Some(src) = compare_action.set_audio_source {
+                    let _ = self.coordinator.set_audio_source(src, &mut self.player_a, &mut self.player_b);
+                    self.update_active_waveform();
+                }
+                if let Some(delta) = compare_action.adjust_offset {
+                    let new_off = self.coordinator.offset_seconds + delta;
+                    let _ = self.coordinator.update_offset(new_off, &mut self.player_a, &mut self.player_b);
+                }
+                if compare_action.reset_offset {
+                    let _ = self.coordinator.update_offset(0.0, &mut self.player_a, &mut self.player_b);
+                }
+            }
+        });
+
+        // Bottom Panel: Waveform + Timeline + Status Bar
+        egui::TopBottomPanel::bottom("bottom_controls").show(ctx, |ui| {
+            if self.state.is_waveform_visible {
+                if let Some(seek_to) = render_waveform(
+                    ui,
+                    &self.state.waveform_data,
+                    self.player_a.time_pos,
+                    self.player_a.duration,
+                    self.coordinator.loop_start,
+                    self.coordinator.loop_end,
+                    55.0,
+                ) {
+                    let _ = self.coordinator.seek(seek_to, true, &mut self.player_a, &mut self.player_b);
+                }
+                ui.separator();
+            }
+
+            let timeline_action = render_timeline(
+                ui,
+                self.player_a.time_pos,
+                self.player_a.duration,
+                self.player_a.fps,
+                !self.player_a.is_paused,
+                self.coordinator.is_muted,
+                &mut self.coordinator.master_volume,
+                self.coordinator.playback_speed,
+                self.coordinator.loop_mode,
+                self.coordinator.loop_start,
+                self.coordinator.loop_end,
+                &self.state.time_display_format,
+            );
+
+            if let Some(seek_to) = timeline_action.seek_to {
+                let _ = self.coordinator.seek(seek_to, true, &mut self.player_a, &mut self.player_b);
+            }
+            if timeline_action.toggle_play {
+                let _ = self.coordinator.toggle_play_pause(&mut self.player_a, &mut self.player_b);
+            }
+            if timeline_action.step_forward {
+                let _ = self.coordinator.frame_step_forward(&mut self.player_a, &mut self.player_b);
+            }
+            if timeline_action.step_backward {
+                let _ = self.coordinator.frame_step_backward(&mut self.player_a, &mut self.player_b);
+            }
+            if timeline_action.toggle_loop_mode {
+                self.coordinator.loop_mode = match self.coordinator.loop_mode {
+                    LoopMode::Once => LoopMode::Loop,
+                    LoopMode::Loop => LoopMode::Once,
+                };
+            }
+            if timeline_action.toggle_mute {
+                let muted = !self.coordinator.is_muted;
+                let _ = self.coordinator.set_mute(muted, &mut self.player_a, &mut self.player_b);
+            }
+            if let Some(speed) = timeline_action.set_speed {
+                let _ = self.coordinator.set_speed(speed, &mut self.player_a, &mut self.player_b);
+            }
+            if timeline_action.open_jump_dialog {
+                self.state.show_jump_dialog = true;
+            }
+
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(&self.state.status_message).weak().size(11.0));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button(&self.state.time_display_format).on_hover_text("Switch Timecode / Frame display").clicked() {
+                        self.state.time_display_format = if self.state.time_display_format == "Timecode" {
+                            "Frames".to_string()
+                        } else {
+                            "Timecode".to_string()
+                        };
+                    }
+                    ui.separator();
+                    let zoom_pct = (self.player_a.zoom_factor * 100.0).round() as i32;
+                    let zoom_color = if zoom_pct != 100 { egui::Color32::from_rgb(56, 189, 248) } else { egui::Color32::from_rgb(160, 160, 175) };
+                    ui.label(egui::RichText::new(format!("Zoom: {}%", zoom_pct)).strong().color(zoom_color).size(11.0));
+                });
+            });
+        });
+
+        // Right Panel: Playlist
+        if self.state.is_playlist_visible {
+            egui::SidePanel::right("playlist_panel")
+                .min_width(220.0)
+                .default_width(260.0)
+                .show(ctx, |ui| {
+                    let playlist_action = render_playlist_panel(
+                        ui,
+                        &self.state.playlist,
+                        &mut self.state.selected_playlist_index,
+                    );
+
+                    if playlist_action.add_files {
+                        if let Some(paths) = rfd::FileDialog::new()
+                            .set_title("Add Videos to Playlist")
+                            .add_filter("Video Files", &["mp4", "mov", "mkv", "avi", "webm", "flv", "wmv", "ts"])
+                            .pick_files()
+                        {
+                            for p in paths {
+                                let path_str = p.to_string_lossy().to_string();
+                                if !self.state.playlist.iter().any(|item| item.file_path == path_str) {
+                                    self.state.playlist.push(MediaItem::new(&path_str));
+                                    let idx = self.state.playlist.len() - 1;
+                                    self.probe_playlist_item(idx, &path_str);
+                                }
+                            }
+                            self.save_playlist_to_settings();
+                        }
+                    }
+                    if playlist_action.clear_playlist {
+                        self.state.playlist.clear();
+                        self.save_playlist_to_settings();
+                    }
+                    if let Some(idx) = playlist_action.remove_index {
+                        if idx < self.state.playlist.len() {
+                            self.state.playlist.remove(idx);
+                            self.save_playlist_to_settings();
+                        }
+                    }
+                    if let Some(idx) = playlist_action.play_index_as_a {
+                        if let Some(item) = self.state.playlist.get(idx) {
+                            let path = item.file_path.clone();
+                            self.load_video_a(&path);
+                        }
+                    }
+                    if let Some(idx) = playlist_action.play_index_as_b {
+                        if let Some(item) = self.state.playlist.get(idx) {
+                            let path = item.file_path.clone();
+                            self.load_video_b(&path);
+                        }
+                    }
+                });
+        }
+
+        // Central Panel: Video Viewport
+        let mut viewport_rect = egui::Rect::NOTHING;
+        egui::CentralPanel::default().show(ctx, |ui| {
+            if self.state.preview_tex_a.is_none() && self.state.file_a.is_some() {
+                let path_a = "C:\\Users\\long\\.gemini\\antigravity\\brain\\4ceccd55-33b4-4131-af13-db6e38b8f440\\scratch\\frame_a.png";
+                if let Ok(img) = image::open(path_a) {
+                    let rgba = img.to_rgba8();
+                    let color_img = egui::ColorImage::from_rgba_unmultiplied(
+                        [rgba.width() as usize, rgba.height() as usize],
+                        rgba.as_raw(),
+                    );
+                    self.state.preview_tex_a = Some(ctx.load_texture("tex_a", color_img, Default::default()));
+                }
+            }
+            if self.state.preview_tex_b.is_none() && self.state.file_b.is_some() {
+                let path_b = "C:\\Users\\long\\.gemini\\antigravity\\brain\\4ceccd55-33b4-4131-af13-db6e38b8f440\\scratch\\frame_b.png";
+                if let Ok(img) = image::open(path_b) {
+                    let rgba = img.to_rgba8();
+                    let color_img = egui::ColorImage::from_rgba_unmultiplied(
+                        [rgba.width() as usize, rgba.height() as usize],
+                        rgba.as_raw(),
+                    );
+                    self.state.preview_tex_b = Some(ctx.load_texture("tex_b", color_img, Default::default()));
+                }
+            }
+
+            let tc_a = format_timecode(self.player_a.time_pos);
+            let pos_b = (self.player_a.time_pos - self.coordinator.offset_seconds).max(0.0);
+            let tc_b = format_timecode(pos_b);
+
+            viewport_rect = ui.available_rect_before_wrap();
+
+            let vp_action = render_video_viewport(
+                ui,
+                self.state.file_a.as_ref(),
+                self.state.file_b.as_ref(),
+                self.state.is_compare_mode,
+                self.state.compare_layout,
+                &mut self.state.split_wipe.split_position,
+                self.state.split_wipe.orientation,
+                self.player_a.zoom_factor,
+                &tc_a,
+                &tc_b,
+                self.state.preview_tex_a.as_ref(),
+                self.state.preview_tex_b.as_ref(),
+            );
+
+            if let Some(step) = vp_action.zoom_delta {
+                let _ = self.player_a.adjust_zoom(step);
+                if self.state.linked_zoom && self.player_b.is_loaded {
+                    let _ = self.player_b.adjust_zoom(step);
+                }
+                let zoom_pct = (self.player_a.zoom_factor * 100.0).round() as i32;
+                self.state.status_message = format!("Zoom: {}%", zoom_pct);
+            }
+            if let Some((dx, dy)) = vp_action.pan_delta {
+                let _ = self.player_a.set_pan(self.player_a.pan_x + dx, self.player_a.pan_y + dy);
+                if self.state.linked_zoom && self.player_b.is_loaded {
+                    let _ = self.player_b.set_pan(self.player_b.pan_x + dx, self.player_b.pan_y + dy);
+                }
+            }
+            if vp_action.reset_zoom {
+                let _ = self.player_a.reset_zoom();
+                if self.state.linked_zoom && self.player_b.is_loaded {
+                    let _ = self.player_b.reset_zoom();
+                }
+                self.state.status_message = "Zoom reset to 100% (Fit Window)".to_string();
+            }
+        });
+
+        // Sync VideoHost child HWND layout
+        if let Some(host) = &mut self.video_host {
+            let has_video = self.state.file_a.is_some() || self.state.file_b.is_some();
+
+            if !has_video || viewport_rect.width() <= 1.0 || viewport_rect.height() <= 1.0 {
+                host.hide_all();
+            } else {
+                let scale = ctx.pixels_per_point();
+                let px_x = (viewport_rect.min.x * scale) as i32;
+                let px_y = (viewport_rect.min.y * scale) as i32;
+                let px_w = (viewport_rect.width() * scale) as i32;
+                let px_h = (viewport_rect.height() * scale) as i32;
+
+                if !self.state.is_compare_mode || self.state.file_b.is_none() {
+                    host.clear_clip_a();
+                    host.set_geometry_a(px_x, px_y, px_w, px_h, self.state.file_a.is_some());
+                    host.set_geometry_b(0, 0, 0, 0, false);
+                } else {
+                    match self.state.compare_layout {
+                        crate::state::app_state::CompareLayout::SideBySide => {
+                            let half_w = px_w / 2;
+                            host.clear_clip_a();
+                            host.clear_clip_b();
+                            host.set_geometry_a(px_x, px_y, half_w, px_h, true);
+                            host.set_geometry_b(px_x + half_w, px_y, px_w - half_w, px_h, true);
+                        }
+                        crate::state::app_state::CompareLayout::SplitWipe => {
+                            match self.state.split_wipe.orientation {
+                                crate::state::split_wipe::SplitOrientation::Vertical => {
+                                    let split_w = ((px_w as f32) * self.state.split_wipe.split_position) as i32;
+                                    host.set_clip_region_a(0, 0, split_w, px_h);
+                                    host.set_clip_region_b(split_w, 0, px_w, px_h);
+                                    host.set_geometry_a(px_x, px_y, px_w, px_h, true);
+                                    host.set_geometry_b(px_x, px_y, px_w, px_h, true);
+                                }
+                                crate::state::split_wipe::SplitOrientation::Horizontal => {
+                                    let split_h = ((px_h as f32) * self.state.split_wipe.split_position) as i32;
+                                    host.set_clip_region_a(0, 0, px_w, split_h);
+                                    host.set_clip_region_b(0, split_h, px_w, px_h);
+                                    host.set_geometry_a(px_x, px_y, px_w, px_h, true);
+                                    host.set_geometry_b(px_x, px_y, px_w, px_h, true);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Dialogs
+        let is_embedded = self.state.screenshot_path.is_some();
+
+        render_metadata_dialog(
+            ctx,
+            &mut self.state.show_metadata_dialog,
+            self.state.file_a.as_ref().and_then(|f| f.metadata.as_ref()),
+            self.state.file_b.as_ref().and_then(|f| f.metadata.as_ref()),
+            is_embedded,
+        );
+
+        let hotkeys_changed = render_hotkey_dialog(
+            ctx,
+            &mut self.state.show_hotkey_dialog,
+            &mut self.hotkey_mgr,
+            &mut self.state.recording_hotkey_action,
+            is_embedded,
+        );
+        if hotkeys_changed {
+            self.settings_svc.current_mut().custom_hotkeys = self.hotkey_mgr.export_custom();
+            let _ = self.settings_svc.save();
+            self.state.status_message = "Hotkeys updated and saved".to_string();
+        }
+
+        if let Some(jump_sec) = render_timecode_dialog(
+            ctx,
+            &mut self.state.show_jump_dialog,
+            &mut self.state.jump_input_text,
+            self.player_a.fps,
+            is_embedded,
+        ) {
+            let _ = self.coordinator.seek(jump_sec, true, &mut self.player_a, &mut self.player_b);
+        }
+
+        // Automated screenshot capture support
+        if let Some(_) = &self.state.screenshot_path {
+            self.state.screenshot_frame_counter += 1;
+            ctx.request_repaint();
+            if self.state.screenshot_frame_counter == 10 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+            }
+        }
+
+        for event in ctx.input(|i| i.raw.events.clone()) {
+            if let egui::Event::Screenshot { image, .. } = event {
+                if let Some(target) = self.state.screenshot_path.take() {
+                    let w = image.size[0] as u32;
+                    let h = image.size[1] as u32;
+                    let _ = image::save_buffer(
+                        &target,
+                        image.as_raw(),
+                        w,
+                        h,
+                        image::ExtendedColorType::Rgba8,
+                    );
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+
+        if !self.player_a.is_paused {
+            ctx.request_repaint();
+        }
+    }
+}

@@ -1,0 +1,267 @@
+use crate::services::mpv_controller::MpvController;
+use crate::utils::error::Result;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewMode {
+    Single,
+    Compare,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioSource {
+    VideoA,
+    VideoB,
+    Mute,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoopMode {
+    Once,
+    Loop,
+}
+
+pub struct PlaybackCoordinator {
+    pub mode: ViewMode,
+    pub audio_source: AudioSource,
+    pub loop_mode: LoopMode,
+    pub offset_seconds: f64,
+    pub master_volume: f64,
+    pub is_muted: bool,
+    pub playback_speed: f64,
+    pub loop_start: Option<f64>,
+    pub loop_end: Option<f64>,
+    last_sync_time: std::time::Instant,
+}
+
+impl PlaybackCoordinator {
+    pub fn new() -> Self {
+        Self {
+            mode: ViewMode::Single,
+            audio_source: AudioSource::VideoA,
+            loop_mode: LoopMode::Once,
+            offset_seconds: 0.0,
+            master_volume: 100.0,
+            is_muted: false,
+            playback_speed: 1.0,
+            loop_start: None,
+            loop_end: None,
+            last_sync_time: std::time::Instant::now(),
+        }
+    }
+
+    pub fn play(&self, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        let has_loop_ab = self.loop_start.is_some() && self.loop_end.is_some() && self.loop_end.unwrap() > self.loop_start.unwrap();
+        let lower = if has_loop_ab { self.loop_start.unwrap() } else { 0.0 };
+        let upper = if has_loop_ab { self.loop_end.unwrap() } else { player_a.duration };
+        let threshold = if has_loop_ab { 0.05 } else { (1.0 / if player_a.fps > 0.0 { player_a.fps } else { 30.0 }).max(0.08) };
+
+        // Replay at EOF or boundary: when at end, seek both players to start (or loop A) and play
+        if player_a.is_ended || (upper > lower && player_a.time_pos >= upper - threshold) {
+            player_a.time_pos = lower;
+            player_a.is_ended = false;
+            player_a.seek(lower, true)?;
+            if self.mode == ViewMode::Compare && player_b.is_loaded {
+                let target_b = (lower - self.offset_seconds).max(0.0);
+                player_b.time_pos = target_b;
+                player_b.is_ended = false;
+                player_b.seek(target_b, true)?;
+            }
+        }
+
+        self.apply_audio_routing(player_a, player_b)?;
+        player_a.play()?;
+
+        if self.mode == ViewMode::Compare && player_b.is_loaded {
+            let target_b = player_a.time_pos - self.offset_seconds;
+            if target_b >= 0.0 && target_b <= player_b.duration {
+                player_b.seek(target_b, false)?;
+                player_b.play()?;
+            } else {
+                player_b.pause()?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn pause(&self, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        player_a.pause()?;
+        if self.mode == ViewMode::Compare && player_b.is_loaded {
+            player_b.pause()?;
+        }
+        Ok(())
+    }
+
+    pub fn toggle_play_pause(&self, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        if player_a.is_paused {
+            self.play(player_a, player_b)
+        } else {
+            self.pause(player_a, player_b)
+        }
+    }
+
+    pub fn seek(&self, seconds: f64, exact: bool, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        player_a.seek(seconds, exact)?;
+        if self.mode == ViewMode::Compare && player_b.is_loaded {
+            let target_b = seconds - self.offset_seconds;
+            player_b.seek(target_b.max(0.0), exact)?;
+        }
+        Ok(())
+    }
+
+    pub fn seek_relative(&self, delta: f64, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        let new_pos = (player_a.time_pos + delta).max(0.0);
+        self.seek(new_pos, true, player_a, player_b)
+    }
+
+    pub fn frame_step_forward(&self, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        self.pause(player_a, player_b)?;
+        player_a.frame_step()?;
+        if self.mode == ViewMode::Compare && player_b.is_loaded {
+            let target_b = (player_a.time_pos - self.offset_seconds).max(0.0);
+            player_b.seek(target_b, true)?;
+        }
+        Ok(())
+    }
+
+    pub fn frame_step_backward(&self, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        self.pause(player_a, player_b)?;
+        player_a.frame_back_step()?;
+        if self.mode == ViewMode::Compare && player_b.is_loaded {
+            let target_b = (player_a.time_pos - self.offset_seconds).max(0.0);
+            player_b.seek(target_b, true)?;
+        }
+        Ok(())
+    }
+
+    pub fn set_speed(&mut self, speed: f64, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        self.playback_speed = speed;
+        player_a.set_speed(speed)?;
+        if player_b.is_loaded {
+            player_b.set_speed(speed)?;
+        }
+        Ok(())
+    }
+
+    pub fn set_volume(&mut self, volume: f64, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        self.master_volume = volume;
+        self.apply_audio_routing(player_a, player_b)
+    }
+
+    pub fn set_mute(&mut self, mute: bool, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        self.is_muted = mute;
+        self.apply_audio_routing(player_a, player_b)
+    }
+
+    pub fn set_audio_source(&mut self, source: AudioSource, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        self.audio_source = source;
+        self.apply_audio_routing(player_a, player_b)
+    }
+
+    pub fn apply_audio_routing(&self, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        if self.is_muted || self.audio_source == AudioSource::Mute {
+            player_a.set_mute(true)?;
+            player_b.set_mute(true)?;
+            return Ok(());
+        }
+
+        if self.mode == ViewMode::Single {
+            player_a.set_mute(false)?;
+            player_a.set_volume(self.master_volume)?;
+            player_b.set_mute(true)?;
+            return Ok(());
+        }
+
+        // Compare mode
+        match self.audio_source {
+            AudioSource::VideoA => {
+                player_a.set_mute(false)?;
+                player_a.set_volume(self.master_volume)?;
+                player_b.set_mute(true)?;
+            }
+            AudioSource::VideoB => {
+                player_a.set_mute(true)?;
+                player_b.set_mute(false)?;
+                player_b.set_volume(self.master_volume)?;
+            }
+            AudioSource::Mute => {
+                player_a.set_mute(true)?;
+                player_b.set_mute(true)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn update_offset(&mut self, new_offset: f64, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        self.offset_seconds = (new_offset * 1000.0).round() / 1000.0;
+        if self.mode == ViewMode::Compare && player_b.is_loaded {
+            let target_b = (player_a.time_pos - self.offset_seconds).max(0.0);
+            player_b.seek(target_b, true)?;
+        }
+        Ok(())
+    }
+
+    /// Periodic drift sync tick (called from update loop, throttled to 250ms)
+    pub fn sync_tick(&mut self, player_a: &mut MpvController, player_b: &mut MpvController) {
+        if self.mode != ViewMode::Compare || !player_a.is_loaded || !player_b.is_loaded {
+            return;
+        }
+
+        if self.last_sync_time.elapsed() < std::time::Duration::from_millis(250) {
+            return;
+        }
+        self.last_sync_time = std::time::Instant::now();
+
+        if player_a.is_paused {
+            if !player_b.is_paused {
+                let _ = player_b.pause();
+            }
+            return;
+        }
+
+        let target_b = player_a.time_pos - self.offset_seconds;
+        if target_b < 0.0 || target_b > player_b.duration {
+            if !player_b.is_paused {
+                let _ = player_b.pause();
+            }
+            return;
+        }
+
+        if player_b.is_paused && !player_a.is_paused {
+            let _ = player_b.seek(target_b, false);
+            let _ = player_b.play();
+            return;
+        }
+
+        // If drift exceeds 60ms (0.06s), resync Player B
+        let drift = (player_b.time_pos - target_b).abs();
+        if drift > 0.06 {
+            let _ = player_b.seek(target_b, false);
+        }
+    }
+
+    /// Check A-B loop boundaries and loop mode on Player A position change
+    pub fn check_loop_boundary(&self, player_a: &mut MpvController) -> Result<()> {
+        let has_loop_ab = self.loop_start.is_some() && self.loop_end.is_some() && self.loop_end.unwrap() > self.loop_start.unwrap();
+        let lower = if has_loop_ab { self.loop_start.unwrap() } else { 0.0 };
+        let upper = if has_loop_ab { self.loop_end.unwrap() } else { player_a.duration };
+
+        if upper > lower && player_a.is_loaded {
+            let threshold = if has_loop_ab { 0.05 } else { (1.0 / if player_a.fps > 0.0 { player_a.fps } else { 30.0 }).max(0.08) };
+            if player_a.time_pos >= upper - threshold {
+                match self.loop_mode {
+                    LoopMode::Loop => {
+                        player_a.time_pos = lower;
+                        player_a.seek(lower, true)?;
+                        player_a.play()?;
+                    }
+                    LoopMode::Once => {
+                        player_a.pause()?;
+                        player_a.time_pos = upper;
+                        player_a.seek(upper, true)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}

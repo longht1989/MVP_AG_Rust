@@ -1,0 +1,73 @@
+use serde::{Deserialize, Serialize};
+use crate::models::MediaItem;
+use crate::state::split_wipe::SplitWipeState;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CompareLayout {
+    SideBySide,
+    SplitWipe,
+}
+
+pub struct AppState {
+    pub file_a: Option<MediaItem>,
+    pub file_b: Option<MediaItem>,
+
+    pub is_compare_mode: bool,
+    pub compare_layout: CompareLayout,
+    pub split_wipe: SplitWipeState,
+    pub linked_zoom: bool, // new feature: linked zoom/pan between A and B
+
+    pub is_waveform_visible: bool,
+    pub is_playlist_visible: bool,
+    pub is_fullscreen: bool,
+
+    pub playlist: Vec<MediaItem>,
+    pub selected_playlist_index: Option<usize>,
+
+    pub waveform_data: Vec<f32>,
+    pub status_message: String,
+    pub time_display_format: String, // "Timecode" or "Frames"
+
+    // Dialog flags
+    pub show_hotkey_dialog: bool,
+    pub show_metadata_dialog: bool,
+    pub show_jump_dialog: bool,
+    pub jump_input_text: String,
+    pub recording_hotkey_action: Option<String>,
+
+    // Screenshot capture automation
+    pub screenshot_path: Option<String>,
+    pub screenshot_frame_counter: u32,
+    pub preview_tex_a: Option<egui::TextureHandle>,
+    pub preview_tex_b: Option<egui::TextureHandle>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            file_a: None,
+            file_b: None,
+            is_compare_mode: false,
+            compare_layout: CompareLayout::SideBySide,
+            split_wipe: SplitWipeState::default(),
+            linked_zoom: true,
+            is_waveform_visible: true,
+            is_playlist_visible: true,
+            is_fullscreen: false,
+            playlist: Vec::new(),
+            selected_playlist_index: None,
+            waveform_data: Vec::new(),
+            status_message: "Ready".to_string(),
+            time_display_format: "Timecode".to_string(),
+            show_hotkey_dialog: false,
+            show_metadata_dialog: false,
+            show_jump_dialog: false,
+            jump_input_text: String::new(),
+            recording_hotkey_action: None,
+            screenshot_path: None,
+            screenshot_frame_counter: 0,
+            preview_tex_a: None,
+            preview_tex_b: None,
+        }
+    }
+}
