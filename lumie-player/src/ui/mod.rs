@@ -1,3 +1,4 @@
+pub mod about_dialog;
 pub mod compare_controls;
 pub mod hotkey_dialog;
 pub mod metadata_dialog;
@@ -8,6 +9,7 @@ pub mod toolbar;
 pub mod video_viewport;
 pub mod waveform_widget;
 
+pub use about_dialog::render_about_dialog;
 #[allow(unused_imports)]
 pub use compare_controls::{render_compare_controls, CompareAction};
 pub use hotkey_dialog::render_hotkey_dialog;

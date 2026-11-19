@@ -10,6 +10,7 @@ pub struct ToolbarAction {
     pub toggle_playlist: bool,
     pub open_metadata: bool,
     pub open_hotkey_settings: bool,
+    pub open_about: bool,
     pub toggle_fullscreen: bool,
     pub reset_zoom: bool,
 }
@@ -33,6 +34,7 @@ pub fn render_toolbar(
         toggle_playlist: false,
         open_metadata: false,
         open_hotkey_settings: false,
+        open_about: false,
         toggle_fullscreen: false,
         reset_zoom: false,
     };
@@ -114,6 +116,10 @@ pub fn render_toolbar(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("⛶").on_hover_text("Toggle Fullscreen [F]").clicked() {
                 action.toggle_fullscreen = true;
+            }
+
+            if ui.button("ⓘ About").on_hover_text("About LumiePlayer & Open-Source Licenses").clicked() {
+                action.open_about = true;
             }
 
             if ui.button("⌨ Hotkeys").on_hover_text("Configure Keyboard Shortcuts").clicked() {

@@ -31,6 +31,7 @@ pub struct AppState {
     // Dialog flags
     pub show_hotkey_dialog: bool,
     pub show_metadata_dialog: bool,
+    pub show_about_dialog: bool,
     pub show_jump_dialog: bool,
     pub jump_input_text: String,
     pub recording_hotkey_action: Option<String>,
@@ -61,6 +62,7 @@ impl Default for AppState {
             time_display_format: "Timecode".to_string(),
             show_hotkey_dialog: false,
             show_metadata_dialog: false,
+            show_about_dialog: false,
             show_jump_dialog: false,
             jump_input_text: String::new(),
             recording_hotkey_action: None,

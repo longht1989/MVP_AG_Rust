@@ -51,3 +51,11 @@ Unauthorized copying, duplication, distribution, public repository hosting,
 sublicensing, reverse engineering, or transfer of this software, in whole or in
 part, via any medium or platform, is strictly prohibited and constitutes an
 infringement of copyright laws.
+
+================================================================================
+III. GIẤY PHÉP MÃ NGUỒN MỞ BÊN THỨ BA (THIRD-PARTY LICENSES)
+================================================================================
+
+Phần mềm có tích hợp hoặc sử dụng một số thư viện, công cụ mã nguồn mở bên thứ ba
+(MIT, Apache-2.0, LGPL-2.1, GPL-3.0). Danh mục chi tiết các giấy phép và nguồn gốc
+được liệt kê đầy đủ tại tệp THIRD_PARTY_LICENSES.md.

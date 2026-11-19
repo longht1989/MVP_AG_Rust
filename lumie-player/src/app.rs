@@ -239,6 +239,10 @@ impl LumieApp {
                 self.state.show_metadata_dialog = false;
                 return;
             }
+            if self.state.show_about_dialog {
+                self.state.show_about_dialog = false;
+                return;
+            }
             if self.state.show_jump_dialog {
                 self.state.show_jump_dialog = false;
                 return;
@@ -530,6 +534,9 @@ impl eframe::App for LumieApp {
             }
             if toolbar_action.open_metadata {
                 self.state.show_metadata_dialog = true;
+            }
+            if toolbar_action.open_about {
+                self.state.show_about_dialog = true;
             }
             if toolbar_action.open_hotkey_settings {
                 self.state.show_hotkey_dialog = true;
@@ -825,6 +832,12 @@ impl eframe::App for LumieApp {
             &mut self.state.show_metadata_dialog,
             self.state.file_a.as_ref().and_then(|f| f.metadata.as_ref()),
             self.state.file_b.as_ref().and_then(|f| f.metadata.as_ref()),
+            is_embedded,
+        );
+
+        render_about_dialog(
+            ctx,
+            &mut self.state.show_about_dialog,
             is_embedded,
         );
 

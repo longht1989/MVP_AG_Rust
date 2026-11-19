@@ -133,3 +133,4 @@ MVP_AG_Rust/
   - Nghiêm cấm sao chép, trích xuất, phân phối, xuất bản hoặc chia sẻ mã nguồn/tệp thực thi lên bất kỳ kho lưu trữ công cộng (public repo), website hoặc bên thứ ba nào ngoài phạm vi nội bộ.
   - Nghiêm cấm mọi hành vi đảo ngược kỹ thuật (reverse engineering), dịch ngược (decompilation) hoặc thương mại hóa dưới mọi hình thức mà không có sự đồng ý trước bằng văn bản của tác giả.
 - Chi tiết đầy đủ về các điều khoản bảo mật và giới hạn sử dụng được quy định tại tệp [LICENSE](file:///d:/LONGHT/AI/MVP_AG_Rust/LICENSE).
+- Danh mục chi tiết các giấy phép mã nguồn mở bên thứ ba (MIT, Apache-2.0, LGPL-2.1, GPL-3.0) được tổng hợp tại tệp [THIRD_PARTY_LICENSES.md](file:///d:/LONGHT/AI/MVP_AG_Rust/THIRD_PARTY_LICENSES.md).
