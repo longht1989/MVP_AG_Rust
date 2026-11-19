@@ -123,6 +123,13 @@ MVP_AG_Rust/
 
 ---
 
-## 5. Bản quyền & Giấy phép
-Dự án được phát triển riêng bởi nhóm tác giả cho mục đích kiểm định và biên tập nội dung số chất lượng cao.
-Mọi quyền sở hữu trí tuệ thuộc về tác giả.
+## 5. Bản quyền & Giấy phép Sử dụng (License)
+
+> **🔒 CHỈ LƯU HÀNH NỘI BỘ (PROPRIETARY & CONFIDENTIAL - INTERNAL USE ONLY)**
+
+- Ứng dụng **LumiePlayer** cùng toàn bộ mã nguồn, tài liệu kỹ thuật và tài nguyên đồ họa liên quan là tài sản trí tuệ độc quyền của tác giả.
+- **Phạm vi cấp phép**: Phần mềm này **CHỈ ĐƯỢC PHÉP LƯU HÀNH VÀ SỬ DỤNG TRONG NỘI BỘ** bởi các nhân sự được ủy quyền chính thức.
+- **Hành vi nghiêm cấm**:
+  - Nghiêm cấm sao chép, trích xuất, phân phối, xuất bản hoặc chia sẻ mã nguồn/tệp thực thi lên bất kỳ kho lưu trữ công cộng (public repo), website hoặc bên thứ ba nào ngoài phạm vi nội bộ.
+  - Nghiêm cấm mọi hành vi đảo ngược kỹ thuật (reverse engineering), dịch ngược (decompilation) hoặc thương mại hóa dưới mọi hình thức mà không có sự đồng ý trước bằng văn bản của tác giả.
+- Chi tiết đầy đủ về các điều khoản bảo mật và giới hạn sử dụng được quy định tại tệp [LICENSE](file:///d:/LONGHT/AI/MVP_AG_Rust/LICENSE).

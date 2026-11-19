@@ -36,3 +36,6 @@ cargo run
 # Biên dịch bản release:
 cargo build --release
 ```
+
+## Giấy phép (License)
+**Proprietary & Confidential - Lưu hành nội bộ**. Xem chi tiết tại tệp `LICENSE` ở thư mục gốc.

@@ -2,6 +2,9 @@
 name = "lumie-player"
 version = "0.1.0"
 edition = "2024"
+publish = false
+license = "Proprietary"
+description = "LumiePlayer: High-Performance Video Inspection & Comparison Tool (Internal Use Only)"
 
 [dependencies]
 eframe = { version = "0.31", default-features = false, features = ["default", "glow"] }

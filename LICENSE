@@ -1,0 +1,53 @@
+BẢN QUYỀN VÀ GIẤY PHÉP SỬ DỤNG NỘI BỘ
+PROPRIETARY AND CONFIDENTIAL LICENSE - INTERNAL USE ONLY
+
+Bản quyền (c) 2026 thuộc về tác giả / tổ chức sở hữu. Mọi quyền được bảo lưu.
+Copyright (c) 2026 by Author(s) / Organization. All Rights Reserved.
+
+================================================================================
+I. ĐIỀU KHOẢN GIẤY PHÉP (TIẾNG VIỆT)
+================================================================================
+
+1. PHẠM VI ÁP DỤNG & TÍNH CHẤT NỘI BỘ:
+   - Phần mềm LumiePlayer cùng toàn bộ mã nguồn (source code), tài liệu hướng dẫn,
+     tài nguyên thiết kế giao diện (assets, icons) và các tệp nhị phân thực thi
+     là tài sản trí tuệ độc quyền và tuyệt mật (Proprietary & Confidential).
+   - Phần mềm này ĐƯỢC PHÁT HÀNH ĐỘC QUYỀN VÀ CHỈ LƯU HÀNH NỘI BỘ.
+   - Chỉ những cá nhân, nhân sự hoặc thành viên được tác giả/tổ chức ủy quyền chính
+     thức mới có quyền truy cập, cài đặt và sử dụng phần mềm cho các mục đích công
+     việc được giao.
+
+2. CÁC HÀNH VI BỊ NGHIÊM CẤM:
+   - Nghiêm cấm mọi hành vi sao chép, trích xuất, phân phối, phát tán, tải lên
+     các kho lưu trữ công cộng (public repositories), chia sẻ qua các kênh truyền thông
+     hoặc cung cấp mã nguồn/tệp thực thi cho bất kỳ bên thứ ba nào ngoài phạm vi nội bộ.
+   - Nghiêm cấm việc thương mại hóa, cấp phép lại (sublicense), cho thuê, bán lại
+     hoặc sử dụng phần mềm để cung cấp dịch vụ thương mại ra bên ngoài mà không có
+     sự chấp thuận bằng văn bản của chủ sở hữu bản quyền.
+   - Nghiêm cấm mọi hành vi đảo ngược kỹ thuật (reverse engineering), dịch ngược
+     (decompilation), tháo rời (disassembly) hoặc can thiệp sửa đổi trái phép nhằm
+     vượt qua các biện pháp bảo vệ hoặc tách rời các mô-đun độc quyền của phần mềm.
+
+3. TRÁCH NHIỆM BẢO MẬT:
+   - Mọi người dùng nội bộ có trách nhiệm bảo mật thông tin mã nguồn, thuật toán
+     xử lý video, quy trình kỹ thuật và các tài liệu liên quan đến phần mềm.
+   - Bất kỳ vi phạm nào về bảo mật hoặc rò rỉ mã nguồn ra bên ngoài sẽ bị xử lý
+     nghiêm minh theo quy định nội bộ và pháp luật hiện hành về sở hữu trí tuệ.
+
+4. MIỄN TRỪ TRÁCH NHIỆM (DISCLAIMER):
+   - Phần mềm được cung cấp theo nguyên trạng "AS IS", không đi kèm bất kỳ sự đảm
+     bảo nào dù rõ ràng hay ngụ ý, bao gồm nhưng không giới hạn ở khả năng thương mại
+     hay tính phù hợp cho một mục đích cụ thể nào khác ngoài công việc nội bộ.
+
+================================================================================
+II. ENGLISH SUMMARY
+================================================================================
+
+This software, source code, and associated documentation files are strictly
+PROPRIETARY AND CONFIDENTIAL. 
+
+This application is authorized for INTERNAL USE ONLY by approved personnel.
+Unauthorized copying, duplication, distribution, public repository hosting,
+sublicensing, reverse engineering, or transfer of this software, in whole or in
+part, via any medium or platform, is strictly prohibited and constitutes an
+infringement of copyright laws.

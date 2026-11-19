@@ -30,6 +30,7 @@
 | **17** | **Loại bỏ tính năng Overlay compare** | Chế độ Overlay ít được dùng cho kiểm tra pixel-accurate, gây phức tạp mã nguồn và khó duy trì render child HWND trong suốt | Gỡ bỏ hoàn toàn `CompareLayout::Overlay`, xóa trường `overlay_opacity` và phím `Tab` quick flip. Tập trung tối ưu 2 chế độ Side by Side và Split/Wipe | ✅ Đã hoàn thành |
 | **18** | **Đổi hotkey mặc định Loop In/Out/Clear sang `,` `.` `/`** | Hotkey cũ `[` `]` `\` khó thao tác 1 tay | Cập nhật phím tắt mặc định trong `HotkeyManager`: `SET_LOOP_A` = `,`, `SET_LOOP_B` = `.`, `CLEAR_LOOP` = `/`, cập nhật UI bảng hotkeys và unit test | ✅ Đã hoàn thành |
 | **19** | **Publish source lên GitHub Private Repository** | Chưa có repository từ xa cho toàn bộ source Rust | Khởi tạo Git repo, cấu hình `.gitignore` chuẩn (loại trừ file nhị phân lớn, target/), tạo Private Repo `MVP_AG_Rust` qua GitHub API và push mã nguồn lên nhánh `main`, cập nhật toàn bộ `README.md` | ✅ Đã hoàn thành |
+| **20** | **Cập nhật giấy phép bản quyền lưu hành nội bộ (Internal Use Only)** | Cần ràng buộc tính chất bảo mật, nghiêm cấm phân phối bên ngoài | Tạo tệp `LICENSE` chuẩn song ngữ Anh - Việt, cập nhật điều khoản tại `README.md` gốc và `lumie-player/README.md`, cấu hình `publish = false`, `license = "Proprietary"` trong `Cargo.toml`, hiển thị nhãn nội bộ trong Media Inspector popup | ✅ Đã hoàn thành |
 
 ---
 
@@ -59,3 +60,4 @@ Theo bản lộ trình 4 Phase trong [migration_plan_rust.md](file:///d:/LONGHT/
 - [x] Cập nhật đầy đủ tài liệu `README.md` tại root và `lumie-player/README.md`.
 - [x] Cấu hình `.gitignore` loại trừ các tệp nhị phân lớn, file tạm và cache.
 - [x] Tạo Private Repository `MVP_AG_Rust` trên GitHub và đẩy mã nguồn lên nhánh `main`.
+- [x] Thiết lập giấy phép bản quyền độc quyền lưu hành nội bộ (`LICENSE`, `README.md`, `lumie-player/README.md`, `Cargo.toml`).
