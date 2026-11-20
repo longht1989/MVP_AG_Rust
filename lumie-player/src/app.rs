@@ -26,6 +26,43 @@ fn is_supported_video(path: &std::path::Path) -> bool {
     matches!(ext.as_str(), "mp4" | "mov" | "mkv" | "avi" | "webm" | "flv" | "wmv" | "ts" | "m4v" | "mpg" | "mpeg")
 }
 
+fn setup_custom_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+
+    fonts.font_data.insert(
+        "roboto_regular".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/Roboto-Regular.ttf"
+        ))),
+    );
+
+    fonts.font_data.insert(
+        "roboto_medium".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/Roboto-Medium.ttf"
+        ))),
+    );
+
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(0, "roboto_medium".to_owned());
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(1, "roboto_regular".to_owned());
+
+    fonts
+        .families
+        .entry(egui::FontFamily::Monospace)
+        .or_default()
+        .push("roboto_regular".to_owned());
+
+    ctx.set_fonts(fonts);
+}
+
 pub struct LumieApp {
     state: AppState,
     player_a: MpvController,
@@ -43,6 +80,8 @@ pub struct LumieApp {
 
 impl LumieApp {
     pub fn new(cc: &eframe::CreationContext<'_>, initial_args: Vec<String>) -> Self {
+        setup_custom_fonts(&cc.egui_ctx);
+
         let mut visuals = egui::Visuals::dark();
         visuals.panel_fill = egui::Color32::from_rgb(18, 18, 20);
         visuals.window_fill = egui::Color32::from_rgb(24, 24, 28);
@@ -107,6 +146,7 @@ impl LumieApp {
                 "--hotkeys" => app.state.show_hotkey_dialog = true,
                 "--metadata" => app.state.show_metadata_dialog = true,
                 "--jump" => app.state.show_jump_dialog = true,
+                "--about" => app.state.show_about_dialog = true,
                 "--screenshot" => {
                     if let Some(path) = iter.next() {
                         screenshot_path = Some(path);
@@ -783,13 +823,14 @@ impl eframe::App for LumieApp {
                 host.hide_all();
             } else {
                 let scale = ctx.pixels_per_point();
-                let px_x = (viewport_rect.min.x * scale) as i32;
-                let px_y = (viewport_rect.min.y * scale) as i32;
-                let px_w = (viewport_rect.width() * scale) as i32;
-                let px_h = (viewport_rect.height() * scale) as i32;
+                let px_x = (viewport_rect.min.x * scale).floor() as i32;
+                let px_y = (viewport_rect.min.y * scale).floor() as i32;
+                let px_w = ((viewport_rect.max.x * scale).ceil() - px_x as f32).max(1.0) as i32;
+                let px_h = ((viewport_rect.max.y * scale).ceil() - px_y as f32).max(1.0) as i32;
 
                 if !self.state.is_compare_mode || self.state.file_b.is_none() {
                     host.clear_clip_a();
+                    host.clear_clip_b();
                     host.set_geometry_a(px_x, px_y, px_w, px_h, self.state.file_a.is_some());
                     host.set_geometry_b(0, 0, 0, 0, false);
                 } else {

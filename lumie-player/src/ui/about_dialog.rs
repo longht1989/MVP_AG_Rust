@@ -13,7 +13,7 @@ pub fn render_about_dialog(
         ui.horizontal(|ui| {
             ui.heading(RichText::new("About LumiePlayer").strong().color(Color32::from_rgb(56, 189, 248)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("✕ Close [Esc]").clicked() {
+                if ui.button("Close [Esc]").clicked() {
                     *is_open = false;
                 }
             });
@@ -36,7 +36,7 @@ pub fn render_about_dialog(
             .corner_radius(4.0)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("🔒 CHỈ LƯU HÀNH NỘI BỘ (INTERNAL USE ONLY)").strong().color(Color32::from_rgb(234, 179, 8)));
+                    ui.label(RichText::new("[!] CHỈ LƯU HÀNH NỘI BỘ (INTERNAL USE ONLY)").strong().color(Color32::from_rgb(234, 179, 8)));
                 });
                 ui.label(
                     RichText::new(
@@ -65,6 +65,7 @@ pub fn render_about_dialog(
 
                     // Rows
                     let licenses = [
+                        ("Google Roboto Font", "Apache-2.0", "Font chữ chuẩn hiển thị tiếng Việt & giao diện UI"),
                         ("libmpv / libmpv-sys", "LGPL-2.1 / GPL-2.0+", "Nhân phát video giải mã phần cứng D3D11 (Dynamic Link)"),
                         ("FFmpeg & ffprobe", "GPL-3.0", "Trích xuất waveform & metadata (CLI Subprocess)"),
                         ("egui / eframe", "MIT OR Apache-2.0", "Khung giao diện đồ họa tức thì (Immediate GUI)"),

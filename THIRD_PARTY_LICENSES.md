@@ -27,6 +27,7 @@ Phần mềm này có sử dụng một số thư viện, khung làm việc và 
 | **16** | **thiserror** | 2.0.0 | [MIT](https://spdx.org/licenses/MIT.html) OR [Apache-2.0](https://spdx.org/licenses/Apache-2.0.html) | Định nghĩa cấu trúc lỗi chuẩn trong Rust | [GitHub](https://github.com/dtolnay/thiserror) |
 | **17** | **crossbeam-channel** | 0.5.17 | [MIT](https://spdx.org/licenses/MIT.html) OR [Apache-2.0](https://spdx.org/licenses/Apache-2.0.html) | Giao tiếp kênh đa luồng đồng bộ | [GitHub](https://github.com/crossbeam-rs/crossbeam) |
 | **18** | **sha2** | 0.10.9 | [MIT](https://spdx.org/licenses/MIT.html) OR [Apache-2.0](https://spdx.org/licenses/Apache-2.0.html) | Tính toán mã băm SHA256 cho bộ nhớ đệm Waveform | [RustCrypto](https://github.com/RustCrypto/hashes) |
+| **19** | **Google Fonts - Roboto** (`Roboto-Regular.ttf`, `Roboto-Medium.ttf`) | 3.0+ | [Apache-2.0](https://spdx.org/licenses/Apache-2.0.html) | Bộ phông chữ chuẩn hiển thị tiếng Việt & typography UI | [Google Fonts](https://fonts.google.com/specimen/Roboto) / [GitHub](https://github.com/googlefonts/roboto) |
 
 ---
 
@@ -44,6 +45,11 @@ Phần mềm này có sử dụng một số thư viện, khung làm việc và 
 - `ffmpeg.exe` và `ffprobe.exe` được giữ dưới dạng các chương trình thực thi độc lập (Standalone Executables).
 - LumiePlayer không liên kết trực tiếp (no static/dynamic linking) vào mã nguồn của FFmpeg, mà chỉ gọi thông qua tiến trình con của hệ điều hành (`tokio::process::Command` CLI Subprocess) thông qua đường ống xuất nhập chuẩn (stdio pipe).
 - Cơ chế gọi tiến trình độc lập này tuân thủ đầy đủ nguyên tắc ranh giới tiến trình (Process Boundary) theo quy định của Giấy phép Công cộng GNU (GPL).
+
+### 2.4. Đối với Google Fonts - Roboto (Apache-2.0)
+- Bộ phông chữ Roboto được phát triển bởi Google LLC và Christian Robertson, cấp phép theo [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+- Phông chữ được nhúng trực tiếp (`include_bytes!`) vào mã nhị phân ứng dụng, đảm bảo hiển thị hoàn chỉnh toàn bộ bảng mã Unicode tiếng Việt (Latin Extended-A và Latin Extended Additional) mà không cần cài đặt thêm font trên hệ điều hành của người dùng.
+
 
 ---
 

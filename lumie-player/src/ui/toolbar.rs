@@ -57,7 +57,7 @@ pub fn render_toolbar(
         ui.separator();
 
         // Compare Mode Toggle
-        let compare_text = if is_compare_mode { "⇄ Compare: ON" } else { "⇄ Compare: OFF" };
+        let compare_text = if is_compare_mode { "Compare: ON" } else { "Compare: OFF" };
         let compare_btn = if is_compare_mode {
             RichText::new(compare_text).strong().color(Color32::from_rgb(56, 189, 248))
         } else {
@@ -83,14 +83,14 @@ pub fn render_toolbar(
         ui.separator();
 
         // View toggles
-        if ui.selectable_label(is_waveform_visible, "〰 Waveform")
+        if ui.selectable_label(is_waveform_visible, "Waveform")
             .on_hover_text("Toggle Audio Waveform [W]")
             .clicked()
         {
             action.toggle_waveform = true;
         }
 
-        if ui.selectable_label(is_playlist_visible, "☰ Playlist")
+        if ui.selectable_label(is_playlist_visible, "Playlist")
             .on_hover_text("Toggle Playlist Panel [P]")
             .clicked()
         {
@@ -106,27 +106,27 @@ pub fn render_toolbar(
         } else {
             Color32::from_rgb(160, 160, 175)
         };
-        ui.label(RichText::new(format!("🔍 {}%", zoom_pct)).strong().color(zoom_color));
+        ui.label(RichText::new(format!("Zoom: {}%", zoom_pct)).strong().color(zoom_color));
         if zoom_pct != 100 {
-            if ui.small_button("↺ 100%").on_hover_text("Reset Zoom to 100% (Fit Window)").clicked() {
+            if ui.small_button("Reset 100%").on_hover_text("Reset Zoom to 100% (Fit Window)").clicked() {
                 action.reset_zoom = true;
             }
         }
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("⛶").on_hover_text("Toggle Fullscreen [F]").clicked() {
+            if ui.button("Fullscreen").on_hover_text("Toggle Fullscreen [F]").clicked() {
                 action.toggle_fullscreen = true;
             }
 
-            if ui.button("ⓘ About").on_hover_text("About LumiePlayer & Open-Source Licenses").clicked() {
+            if ui.button("About").on_hover_text("About LumiePlayer & Open-Source Licenses").clicked() {
                 action.open_about = true;
             }
 
-            if ui.button("⌨ Hotkeys").on_hover_text("Configure Keyboard Shortcuts").clicked() {
+            if ui.button("Hotkeys").on_hover_text("Configure Keyboard Shortcuts").clicked() {
                 action.open_hotkey_settings = true;
             }
 
-            if ui.button("ℹ Metadata").on_hover_text("View Video & Audio Metadata [I]").clicked() {
+            if ui.button("Metadata").on_hover_text("View Video & Audio Metadata [I]").clicked() {
                 action.open_metadata = true;
             }
         });

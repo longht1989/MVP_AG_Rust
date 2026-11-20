@@ -57,10 +57,10 @@ pub fn render_hotkey_dialog(
                 ui.horizontal(|ui| {
                     ui.heading("Keyboard Shortcuts");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("✕ Close [Esc]").clicked() {
+                        if ui.button("Close [Esc]").clicked() {
                             *is_open = false;
                         }
-                        if ui.button("↺ Reset All to Defaults").clicked() {
+                        if ui.button("Reset All to Defaults").clicked() {
                             for b in hotkey_mgr.bindings_mut() {
                                 b.reset_to_default();
                             }
@@ -89,7 +89,7 @@ pub fn render_hotkey_dialog(
 
                                 let is_recording_this = is_recording.as_deref() == Some(&binding.action_id);
                                 let btn_text = if is_recording_this {
-                                    RichText::new("⏳ [Press key combination...]").color(Color32::from_rgb(234, 179, 8)).strong()
+                                    RichText::new("[Press key combination...]").color(Color32::from_rgb(234, 179, 8)).strong()
                                 } else {
                                     RichText::new(binding.display_chord()).monospace().strong()
                                 };
@@ -102,7 +102,7 @@ pub fn render_hotkey_dialog(
                                     }
                                 }
 
-                                if ui.small_button("↺").on_hover_text("Reset to default").clicked() {
+                                if ui.small_button("Reset").on_hover_text("Reset to default").clicked() {
                                     binding.reset_to_default();
                                     changed = true;
                                 }
@@ -132,10 +132,10 @@ pub fn render_hotkey_dialog(
                     ui.horizontal(|ui| {
                         ui.heading("Keyboard Shortcuts");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("✕ Close [Esc]").clicked() {
+                            if ui.button("Close [Esc]").clicked() {
                                 *is_open = false;
                             }
-                            if ui.button("↺ Reset All to Defaults").clicked() {
+                            if ui.button("Reset All to Defaults").clicked() {
                                 for b in hotkey_mgr.bindings_mut() {
                                     b.reset_to_default();
                                 }
@@ -164,7 +164,7 @@ pub fn render_hotkey_dialog(
 
                                     let is_recording_this = is_recording.as_deref() == Some(&binding.action_id);
                                     let btn_text = if is_recording_this {
-                                        RichText::new("⏳ [Press key combination...]").color(Color32::from_rgb(234, 179, 8)).strong()
+                                        RichText::new("[Press key combination...]").color(Color32::from_rgb(234, 179, 8)).strong()
                                     } else {
                                         RichText::new(binding.display_chord()).monospace().strong()
                                     };
@@ -177,7 +177,7 @@ pub fn render_hotkey_dialog(
                                         }
                                     }
 
-                                    if ui.small_button("↺").on_hover_text("Reset to default").clicked() {
+                                    if ui.small_button("Reset").on_hover_text("Reset to default").clicked() {
                                         binding.reset_to_default();
                                         changed = true;
                                     }

@@ -187,12 +187,12 @@ pub fn render_timeline(
                 action.open_jump_dialog = true;
             }
 
-            // Loop mode button (Monochrome icon)
-            let (loop_icon, loop_label) = match loop_mode {
-                LoopMode::Once => ("⤿", "Once"),
-                LoopMode::Loop => ("🔁", "Loop"),
+            // Loop mode button
+            let loop_label = match loop_mode {
+                LoopMode::Once => "Once",
+                LoopMode::Loop => "Loop",
             };
-            if ui.button(RichText::new(format!("{} {}", loop_icon, loop_label)).size(11.5))
+            if ui.button(RichText::new(loop_label).size(11.5))
                 .on_hover_text("Toggle Loop Mode [Ctrl+L]")
                 .clicked()
             {

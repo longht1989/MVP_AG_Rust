@@ -54,29 +54,17 @@ pub fn render_video_viewport(
         action.reset_zoom = true;
     }
 
-    // Right-click context menu on video viewport
-    response.context_menu(|ui| {
+    // Right-click context menu: overlaid natively on top of video HWND via Win32 TrackPopupMenu
+    if response.secondary_clicked() {
         let zoom_pct = (zoom_factor * 100.0).round() as i32;
-        ui.label(RichText::new(format!("Video Preview (Zoom: {}%)", zoom_pct)).strong().color(Color32::from_rgb(56, 189, 248)));
-        ui.separator();
-        if ui.button("↺ Reset Zoom (100%)").clicked() {
-            action.reset_zoom = true;
-            ui.close_menu();
+        let cmd = crate::utils::platform::show_viewport_context_menu(zoom_pct);
+        match cmd {
+            101 | 102 => action.reset_zoom = true,
+            103 => action.zoom_delta = Some(1.15),
+            104 => action.zoom_delta = Some(0.85),
+            _ => {}
         }
-        if ui.button("⛶ Fit Video to Preview").clicked() {
-            action.reset_zoom = true;
-            ui.close_menu();
-        }
-        ui.separator();
-        if ui.button("🔍 Zoom In (+15%)").clicked() {
-            action.zoom_delta = Some(1.15);
-            ui.close_menu();
-        }
-        if ui.button("🔍 Zoom Out (-15%)").clicked() {
-            action.zoom_delta = Some(0.85);
-            ui.close_menu();
-        }
-    });
+    }
 
     // Drag to pan when zoomed
     if response.dragged() && (zoom_factor - 1.0).abs() > 0.05 {

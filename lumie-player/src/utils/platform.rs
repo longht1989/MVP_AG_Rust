@@ -136,6 +136,17 @@ impl VideoHost {
                 return None;
             }
 
+            // Park hwnd_b off-screen immediately so its swapchain never peeks through
+            SetWindowPos(
+                hwnd_b,
+                ptr::null_mut(),
+                -10000,
+                -10000,
+                1,
+                1,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW,
+            );
+
             Some(Self {
                 parent_hwnd: parent,
                 hwnd_a,
@@ -143,7 +154,7 @@ impl VideoHost {
                 is_visible_a: false,
                 is_visible_b: false,
                 last_rect_a: (0, 0, 0, 0),
-                last_rect_b: (0, 0, 0, 0),
+                last_rect_b: (-10000, -10000, 1, 1),
             })
         }
     }
@@ -187,7 +198,18 @@ impl VideoHost {
                 if self.is_visible_b {
                     ShowWindow(self.hwnd_b, SW_HIDE);
                     self.is_visible_b = false;
-                    self.last_rect_b = (0, 0, 0, 0);
+                }
+                if self.last_rect_b != (-10000, -10000, 1, 1) {
+                    self.last_rect_b = (-10000, -10000, 1, 1);
+                    SetWindowPos(
+                        self.hwnd_b,
+                        ptr::null_mut(),
+                        -10000,
+                        -10000,
+                        1,
+                        1,
+                        SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW | SWP_HIDEWINDOW,
+                    );
                 }
                 return;
             }
@@ -268,3 +290,61 @@ impl Drop for VideoHost {
         }
     }
 }
+
+/// Displays a native Win32 popup context menu on top of the video HWNDs.
+/// Because it is a top-level popup window (#32768), it floats above all child HWNDs (mpv D3D surface).
+#[cfg(windows)]
+pub fn show_viewport_context_menu(zoom_pct: i32) -> u32 {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetForegroundWindow,
+        MF_GRAYED, MF_SEPARATOR, MF_STRING, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+        TPM_TOPALIGN, TrackPopupMenu,
+    };
+
+    unsafe {
+        let hmenu = CreatePopupMenu();
+        if hmenu.is_null() {
+            return 0;
+        }
+
+        let to_wide = |s: &str| -> Vec<u16> {
+            s.encode_utf16().chain(std::iter::once(0)).collect()
+        };
+
+        // Header showing current zoom (grayed / disabled)
+        let header = format!("Video Preview (Zoom: {}%)", zoom_pct);
+        AppendMenuW(hmenu, MF_STRING | MF_GRAYED, 0, to_wide(&header).as_ptr());
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, ptr::null());
+
+        // Actions
+        AppendMenuW(hmenu, MF_STRING, 101, to_wide("Reset Zoom (100%)").as_ptr());
+        AppendMenuW(hmenu, MF_STRING, 102, to_wide("Fit Video to Preview").as_ptr());
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, ptr::null());
+        AppendMenuW(hmenu, MF_STRING, 103, to_wide("Zoom In (+15%)").as_ptr());
+        AppendMenuW(hmenu, MF_STRING, 104, to_wide("Zoom Out (-15%)").as_ptr());
+
+        let mut pt = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut pt);
+        let hwnd = GetForegroundWindow();
+
+        let cmd = TrackPopupMenu(
+            hmenu,
+            TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON,
+            pt.x,
+            pt.y,
+            0,
+            hwnd,
+            ptr::null(),
+        );
+
+        DestroyMenu(hmenu);
+        cmd as u32
+    }
+}
+
+#[cfg(not(windows))]
+pub fn show_viewport_context_menu(_zoom_pct: i32) -> u32 {
+    0
+}
+

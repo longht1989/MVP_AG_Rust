@@ -31,16 +31,16 @@ pub fn render_playlist_panel(
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("Playlist ({})", playlist.len())).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("🗑 Clear").on_hover_text("Clear all items").clicked() {
+                if ui.button("Clear").on_hover_text("Clear all items").clicked() {
                     action.clear_playlist = true;
                 }
-                if ui.button("💾 Save").on_hover_text("Save playlist to JSON").clicked() {
+                if ui.button("Save").on_hover_text("Save playlist to JSON").clicked() {
                     action.save_playlist = true;
                 }
-                if ui.button("📁 Load").on_hover_text("Load playlist from JSON").clicked() {
+                if ui.button("Load").on_hover_text("Load playlist from JSON").clicked() {
                     action.load_playlist = true;
                 }
-                if ui.button("＋ Add Files").on_hover_text("Add video files").clicked() {
+                if ui.button("+ Add Files").on_hover_text("Add video files").clicked() {
                     action.add_files = true;
                 }
             });
@@ -52,7 +52,7 @@ pub fn render_playlist_panel(
         ScrollArea::vertical().show(ui, |ui| {
             if playlist.is_empty() {
                 ui.centered_and_justified(|ui| {
-                    ui.label(RichText::new("Playlist is empty\nClick 'Add Files' or drag & drop videos here").weak());
+                    ui.label(RichText::new("Playlist is empty\nClick '+ Add Files' or drag & drop videos here").weak());
                 });
                 return;
             }
@@ -78,23 +78,23 @@ pub fn render_playlist_panel(
 
                     // Context menu / Right click
                     res.context_menu(|ui| {
-                        if ui.button("▶ Play as Video A").clicked() {
+                        if ui.button("Play as Video A").clicked() {
                             action.play_index_as_a = Some(idx);
                             ui.close_menu();
                         }
-                        if ui.button("⇄ Compare as Video B").clicked() {
+                        if ui.button("Compare as Video B").clicked() {
                             action.play_index_as_b = Some(idx);
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("✕ Remove from playlist").clicked() {
+                        if ui.button("Remove from playlist").clicked() {
                             action.remove_index = Some(idx);
                             ui.close_menu();
                         }
                     });
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("✕").on_hover_text("Remove item").clicked() {
+                        if ui.small_button("×").on_hover_text("Remove item").clicked() {
                             action.remove_index = Some(idx);
                         }
                         let dur_text = item.duration_text();
