@@ -3,6 +3,7 @@ pub mod compare_controls;
 pub mod hotkey_dialog;
 pub mod metadata_dialog;
 pub mod playlist_panel;
+pub mod theme;
 pub mod timecode_dialog;
 pub mod timeline;
 pub mod toolbar;
@@ -16,6 +17,7 @@ pub use hotkey_dialog::render_hotkey_dialog;
 pub use metadata_dialog::render_metadata_dialog;
 #[allow(unused_imports)]
 pub use playlist_panel::{render_playlist_panel, PlaylistAction};
+pub use theme::*;
 pub use timecode_dialog::render_timecode_dialog;
 #[allow(unused_imports)]
 pub use timeline::{render_timeline, TimelineAction};

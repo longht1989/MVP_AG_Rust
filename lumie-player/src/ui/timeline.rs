@@ -1,5 +1,6 @@
 use egui::{Color32, Pos2, Rect, RichText, Sense, Slider, Stroke, Ui, Vec2};
 use crate::services::playback_coord::LoopMode;
+use crate::ui::theme::*;
 use crate::utils::timecode::{calculate_frame, calculate_total_frames, format_timecode};
 
 pub struct TimelineAction {
@@ -66,9 +67,9 @@ pub fn render_timeline(
             let is_major = i % 5 == 0;
             let tick_h = if is_major { 8.0 } else { 4.0 };
             let tick_color = if is_major {
-                Color32::from_rgb(110, 110, 125)
+                MONOKAI_MUTED
             } else {
-                Color32::from_rgb(55, 55, 65)
+                MONOKAI_BORDER
             };
             painter.line_segment(
                 [Pos2::new(tick_x, track_y - 2.0 - tick_h), Pos2::new(tick_x, track_y - 2.0)],
@@ -77,7 +78,7 @@ pub fn render_timeline(
         }
 
         // Background Track (unplayed)
-        painter.rect_filled(track_rect, 3.0, Color32::from_rgb(28, 28, 34));
+        painter.rect_filled(track_rect, 3.0, MONOKAI_HIGHLIGHT);
 
         // A-B Loop highlight region
         if let (Some(start), Some(end)) = (loop_start, loop_end) {
@@ -88,9 +89,9 @@ pub fn render_timeline(
                     Pos2::new(start_x, track_y - 1.0),
                     Pos2::new(end_x, track_y + track_h + 1.0),
                 );
-                painter.rect_filled(loop_rect, 2.0, Color32::from_rgba_unmultiplied(234, 179, 8, 80));
-                painter.line_segment([Pos2::new(start_x, track_y - 3.0), Pos2::new(start_x, track_y + track_h + 3.0)], Stroke::new(2.0_f32, Color32::from_rgb(234, 179, 8)));
-                painter.line_segment([Pos2::new(end_x, track_y - 3.0), Pos2::new(end_x, track_y + track_h + 3.0)], Stroke::new(2.0_f32, Color32::from_rgb(234, 179, 8)));
+                painter.rect_filled(loop_rect, 2.0, Color32::from_rgba_unmultiplied(230, 219, 116, 70));
+                painter.line_segment([Pos2::new(start_x, track_y - 3.0), Pos2::new(start_x, track_y + track_h + 3.0)], Stroke::new(2.0_f32, MONOKAI_YELLOW));
+                painter.line_segment([Pos2::new(end_x, track_y - 3.0), Pos2::new(end_x, track_y + track_h + 3.0)], Stroke::new(2.0_f32, MONOKAI_YELLOW));
             }
         }
 
@@ -98,7 +99,7 @@ pub fn render_timeline(
         let played_width = progress * rect.width();
         if played_width > 0.0 {
             let played_rect = Rect::from_min_size(Pos2::new(rect.left(), track_y), Vec2::new(played_width, track_h));
-            painter.rect_filled(played_rect, 3.0, Color32::from_rgb(56, 189, 248));
+            painter.rect_filled(played_rect, 3.0, MONOKAI_CYAN);
         }
 
         // Playhead position
@@ -110,7 +111,7 @@ pub fn render_timeline(
             Stroke::new(2.0_f32, Color32::WHITE),
         );
         painter.circle_filled(Pos2::new(played_x, track_y + track_h / 2.0), 5.0, Color32::WHITE);
-        painter.circle_filled(Pos2::new(played_x, track_y + track_h / 2.0), 3.0, Color32::from_rgb(56, 189, 248));
+        painter.circle_filled(Pos2::new(played_x, track_y + track_h / 2.0), 3.0, MONOKAI_CYAN);
 
         // Floating Current Time Badge (above the playhead)
         let curr_time_str = if time_format == "Frames" {
@@ -125,14 +126,14 @@ pub fn render_timeline(
         let badge_center_x = played_x.clamp(rect.left() + badge_w / 2.0, rect.right() - badge_w / 2.0);
         let badge_rect = Rect::from_center_size(Pos2::new(badge_center_x, rect.top() + 8.0), Vec2::new(badge_w, badge_h));
 
-        painter.rect_filled(badge_rect, 3.0, Color32::from_rgba_unmultiplied(12, 12, 16, 230));
-        painter.rect_stroke(badge_rect, 3.0, Stroke::new(1.0_f32, Color32::from_rgb(56, 189, 248)), egui::StrokeKind::Outside);
+        painter.rect_filled(badge_rect, 3.0, Color32::from_rgba_unmultiplied(39, 40, 34, 240));
+        painter.rect_stroke(badge_rect, 3.0, Stroke::new(1.0_f32, MONOKAI_CYAN), egui::StrokeKind::Outside);
         painter.text(
             badge_rect.center(),
             egui::Align2::CENTER_CENTER,
             curr_time_str,
             egui::FontId::monospace(10.5),
-            Color32::from_rgb(56, 189, 248),
+            MONOKAI_CYAN,
         );
 
         // Hover Timecode Preview Tooltip
@@ -201,7 +202,7 @@ pub fn render_timeline(
 
             // A-B loop status text
             if let (Some(s), Some(e)) = (loop_start, loop_end) {
-                ui.label(RichText::new(format!("[{:.2}s → {:.2}s]", s, e)).color(Color32::from_rgb(234, 179, 8)).monospace().size(11.0));
+                ui.label(RichText::new(format!("[{:.2}s → {:.2}s]", s, e)).color(MONOKAI_YELLOW).monospace().size(11.0));
             }
 
             // Right-aligned controls: Audio Volume, VU Meter, Speed
@@ -211,7 +212,7 @@ pub fn render_timeline(
                     let is_active = (speed - spd).abs() < 0.05;
                     let text = format!("{}x", spd);
                     let rich = if is_active {
-                        RichText::new(text).strong().color(Color32::from_rgb(56, 189, 248))
+                        RichText::new(text).strong().color(MONOKAI_CYAN)
                     } else {
                         RichText::new(text)
                     };
@@ -234,7 +235,7 @@ pub fn render_timeline(
                 let vu_painter = ui.painter_at(vu_rect);
 
                 // Background
-                vu_painter.rect_filled(vu_rect, 1.0, Color32::from_rgb(20, 20, 24));
+                vu_painter.rect_filled(vu_rect, 1.0, MONOKAI_PANEL);
 
                 let (lvl_l, lvl_r) = if is_playing && !is_muted && *volume > 0.0 {
                     let base = (*volume as f32 / 100.0).clamp(0.0, 1.0);
@@ -254,7 +255,7 @@ pub fn render_timeline(
                     Pos2::new(vu_rect.left() + 1.0, vu_rect.bottom() - h_l),
                     Pos2::new(vu_rect.left() + 1.0 + bar_w, vu_rect.bottom()),
                 );
-                let col_l = if lvl_l > 0.85 { Color32::from_rgb(239, 68, 68) } else if lvl_l > 0.65 { Color32::from_rgb(234, 179, 8) } else { Color32::from_rgb(34, 197, 94) };
+                let col_l = if lvl_l > 0.85 { MONOKAI_PINK } else if lvl_l > 0.65 { MONOKAI_YELLOW } else { MONOKAI_GREEN };
                 vu_painter.rect_filled(rect_l, 1.0, col_l);
 
                 // Channel Right bar
@@ -263,7 +264,7 @@ pub fn render_timeline(
                     Pos2::new(vu_rect.left() + 6.0, vu_rect.bottom() - h_r),
                     Pos2::new(vu_rect.left() + 6.0 + bar_w, vu_rect.bottom()),
                 );
-                let col_r = if lvl_r > 0.85 { Color32::from_rgb(239, 68, 68) } else if lvl_r > 0.65 { Color32::from_rgb(234, 179, 8) } else { Color32::from_rgb(34, 197, 94) };
+                let col_r = if lvl_r > 0.85 { MONOKAI_PINK } else if lvl_r > 0.65 { MONOKAI_YELLOW } else { MONOKAI_GREEN };
                 vu_painter.rect_filled(rect_r, 1.0, col_r);
 
                 // Mute / Unmute Button (Monochrome symbol)

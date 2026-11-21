@@ -2,6 +2,7 @@ use egui::{RichText, Slider, Ui};
 use crate::services::playback_coord::AudioSource;
 use crate::state::app_state::CompareLayout;
 use crate::state::split_wipe::SplitOrientation;
+use crate::ui::theme::*;
 
 pub struct CompareAction {
     pub set_audio_source: Option<AudioSource>,
@@ -30,7 +31,7 @@ pub fn render_compare_controls(
 
     ui.horizontal(|ui| {
         // Audio Source
-        ui.label("Audio:");
+        ui.label(RichText::new("Audio:").color(MONOKAI_FG));
         if ui.selectable_label(audio_source == AudioSource::VideoA, "Audio A").clicked() {
             action.set_audio_source = Some(AudioSource::VideoA);
         }
@@ -44,7 +45,7 @@ pub fn render_compare_controls(
         ui.separator();
 
         // Offset Controls
-        ui.label(format!("Offset B: {:+.3}s", offset));
+        ui.label(RichText::new(format!("Offset B: {:+.3}s", offset)).color(MONOKAI_YELLOW).monospace());
         if ui.button("-0.1s").clicked() {
             action.adjust_offset = Some(-0.1);
         }
@@ -66,7 +67,7 @@ pub fn render_compare_controls(
         // Layout specific controls
         match layout {
             CompareLayout::SplitWipe => {
-                ui.label(format!("Split: {}%", (*split_pos * 100.0).round() as i32));
+                ui.label(RichText::new(format!("Split: {}%", (*split_pos * 100.0).round() as i32)).color(MONOKAI_CYAN));
                 let slider = Slider::new(split_pos, 0.0..=1.0).show_value(false);
                 ui.add_sized([100.0, 14.0], slider);
 

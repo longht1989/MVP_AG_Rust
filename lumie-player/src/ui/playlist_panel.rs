@@ -1,5 +1,6 @@
 use egui::{Color32, RichText, ScrollArea, Ui};
 use crate::models::MediaItem;
+use crate::ui::theme::*;
 
 pub struct PlaylistAction {
     pub add_files: bool,
@@ -18,6 +19,7 @@ pub fn render_playlist_panel(
     playlist: &[MediaItem],
     selected_index: &mut Option<usize>,
     watched_folder: Option<&std::path::Path>,
+    scroll_to_selected: bool,
 ) -> PlaylistAction {
     let mut action = PlaylistAction {
         add_files: false,
@@ -34,12 +36,12 @@ pub fn render_playlist_panel(
     ui.vertical(|ui| {
         // Header Row 1: Title & Main Add actions
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Playlist ({})", playlist.len())).strong().size(13.0));
+            ui.label(RichText::new(format!("Playlist ({})", playlist.len())).strong().size(13.0).color(MONOKAI_FG));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("+ Files").on_hover_text("Add individual video files").clicked() {
+                if ui.button(RichText::new("+ Files").color(MONOKAI_CYAN).strong()).on_hover_text("Add individual video files").clicked() {
                     action.add_files = true;
                 }
-                if ui.button("+ Folder").on_hover_text("Import folder (Auto-sync newest first)").clicked() {
+                if ui.button(RichText::new("+ Folder").color(MONOKAI_GREEN).strong()).on_hover_text("Import folder (Auto-sync newest first)").clicked() {
                     action.add_folder = true;
                 }
             });
@@ -49,13 +51,13 @@ pub fn render_playlist_panel(
         ui.horizontal(|ui| {
             if let Some(folder) = watched_folder {
                 let folder_name = folder.file_name().and_then(|n| n.to_str()).unwrap_or("Folder");
-                ui.label(RichText::new(format!("📁 {}", folder_name)).color(Color32::from_rgb(56, 189, 248)).size(11.0));
-                ui.label(RichText::new("● Sync").color(Color32::from_rgb(34, 197, 94)).size(10.0));
+                ui.label(RichText::new(format!("📁 {}", folder_name)).color(MONOKAI_CYAN).size(11.0));
+                ui.label(RichText::new("● Sync").color(MONOKAI_GREEN).size(10.0));
                 if ui.small_button("×").on_hover_text("Stop folder auto-sync").clicked() {
                     action.clear_watched_folder = true;
                 }
             } else {
-                ui.label(RichText::new("Manual").weak().size(11.0));
+                ui.label(RichText::new("Manual").color(MONOKAI_MUTED).size(11.0));
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -77,7 +79,7 @@ pub fn render_playlist_panel(
         ScrollArea::vertical().show(ui, |ui| {
             if playlist.is_empty() {
                 ui.centered_and_justified(|ui| {
-                    ui.label(RichText::new("Playlist is empty\nClick '+ Folder', '+ Files' or drag & drop videos here").weak());
+                    ui.label(RichText::new("Playlist is empty\nClick '+ Folder', '+ Files' or drag & drop videos here").color(MONOKAI_MUTED));
                 });
                 return;
             }
@@ -88,12 +90,16 @@ pub fn render_playlist_panel(
                 ui.horizontal(|ui| {
                     let text = format!("{}. {}", idx + 1, item.file_name);
                     let label = if is_selected {
-                        RichText::new(text).strong().color(Color32::from_rgb(56, 189, 248))
+                        RichText::new(text).strong().color(MONOKAI_CYAN)
                     } else {
-                        RichText::new(text)
+                        RichText::new(text).color(MONOKAI_FG)
                     };
 
                     let res = ui.selectable_label(is_selected, label);
+                    if is_selected && scroll_to_selected {
+                        res.scroll_to_me(Some(egui::Align::Center));
+                    }
+
                     if res.clicked() {
                         *selected_index = Some(idx);
                     }
@@ -124,7 +130,7 @@ pub fn render_playlist_panel(
                         }
                         let dur_text = item.duration_text();
                         if !dur_text.is_empty() {
-                            ui.label(RichText::new(dur_text).weak().size(11.0));
+                            ui.label(RichText::new(dur_text).color(MONOKAI_MUTED).size(11.0));
                         }
                     });
                 });

@@ -83,14 +83,7 @@ pub struct LumieApp {
 impl LumieApp {
     pub fn new(cc: &eframe::CreationContext<'_>, initial_args: Vec<String>) -> Self {
         setup_custom_fonts(&cc.egui_ctx);
-
-        let mut visuals = egui::Visuals::dark();
-        visuals.panel_fill = egui::Color32::from_rgb(18, 18, 20);
-        visuals.window_fill = egui::Color32::from_rgb(24, 24, 28);
-        cc.egui_ctx.set_visuals(visuals.clone());
-        cc.egui_ctx.set_visuals_of(egui::Theme::Dark, visuals.clone());
-        cc.egui_ctx.set_visuals_of(egui::Theme::Light, visuals.clone());
-        cc.egui_ctx.set_theme(egui::Theme::Dark);
+        crate::ui::theme::setup_monokai_theme(&cc.egui_ctx);
 
         let tokio_rt = Runtime::new().expect("Failed to initialize tokio runtime");
         let (async_tx, async_rx) = unbounded();
@@ -328,6 +321,24 @@ impl LumieApp {
         let _ = self.settings_svc.save();
     }
 
+    pub fn toggle_fullscreen(&mut self, ctx: &egui::Context) {
+        self.state.is_fullscreen = !self.state.is_fullscreen;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.state.is_fullscreen));
+        self.state.status_message = if self.state.is_fullscreen {
+            "Chế độ toàn màn hình (Fullscreen: ON) - Nhấn F11 hoặc Esc để thoát".to_string()
+        } else {
+            "Thoát toàn màn hình (Fullscreen: OFF)".to_string()
+        };
+    }
+
+    pub fn exit_fullscreen(&mut self, ctx: &egui::Context) {
+        if self.state.is_fullscreen {
+            self.state.is_fullscreen = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            self.state.status_message = "Thoát toàn màn hình".to_string();
+        }
+    }
+
     fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             if self.state.recording_hotkey_action.is_some() {
@@ -351,13 +362,60 @@ impl LumieApp {
                 return;
             }
             if self.state.is_fullscreen {
-                self.state.is_fullscreen = false;
+                self.exit_fullscreen(ctx);
                 return;
             }
         }
 
+        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+            self.toggle_fullscreen(ctx);
+            return;
+        }
+
         if self.state.recording_hotkey_action.is_some() || self.state.show_jump_dialog {
             return;
+        }
+
+        // Playlist keyboard navigation: Up / Down arrows to select, Enter to play
+        if !self.state.playlist.is_empty() {
+            if ctx.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
+                let current = self.state.selected_playlist_index;
+                let new_idx = match current {
+                    Some(idx) => if idx > 0 { idx - 1 } else { 0 },
+                    None => self.state.playlist.len().saturating_sub(1),
+                };
+                self.state.selected_playlist_index = Some(new_idx);
+                self.state.scroll_to_selected = true;
+                if let Some(item) = self.state.playlist.get(new_idx) {
+                    self.state.status_message = format!("📁 Chọn video [{} / {}]: {}", new_idx + 1, self.state.playlist.len(), item.file_name);
+                }
+                return;
+            }
+
+            if ctx.input(|i| i.key_pressed(egui::Key::ArrowDown)) {
+                let current = self.state.selected_playlist_index;
+                let new_idx = match current {
+                    Some(idx) => if idx + 1 < self.state.playlist.len() { idx + 1 } else { idx },
+                    None => 0,
+                };
+                self.state.selected_playlist_index = Some(new_idx);
+                self.state.scroll_to_selected = true;
+                if let Some(item) = self.state.playlist.get(new_idx) {
+                    self.state.status_message = format!("📁 Chọn video [{} / {}]: {}", new_idx + 1, self.state.playlist.len(), item.file_name);
+                }
+                return;
+            }
+
+            if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+                if let Some(idx) = self.state.selected_playlist_index {
+                    let maybe_item = self.state.playlist.get(idx).map(|item| (item.file_path.clone(), item.file_name.clone(), self.state.playlist.len()));
+                    if let Some((path, name, total)) = maybe_item {
+                        self.load_video_a(&path);
+                        self.state.status_message = format!("▶ Phát từ Playlist [{} / {}]: {}", idx + 1, total, name);
+                        return;
+                    }
+                }
+            }
         }
 
         let events = ctx.input(|i| i.events.clone());
@@ -365,13 +423,13 @@ impl LumieApp {
             if let egui::Event::Key { key, pressed: true, modifiers, .. } = ev {
                 let matched_action = self.hotkey_mgr.match_event(key, &modifiers).map(|s| s.to_string());
                 if let Some(action_id) = matched_action {
-                    self.execute_action(&action_id);
+                    self.execute_action(ctx, &action_id);
                 }
             }
         }
     }
 
-    fn execute_action(&mut self, action_id: &str) {
+    fn execute_action(&mut self, ctx: &egui::Context, action_id: &str) {
         match action_id {
             actions::PLAY_PAUSE => {
                 let _ = self.coordinator.toggle_play_pause(&mut self.player_a, &mut self.player_b);
@@ -418,7 +476,7 @@ impl LumieApp {
                 self.state.status_message = "Loop points cleared".to_string();
             }
             actions::TOGGLE_FULLSCREEN => {
-                self.state.is_fullscreen = !self.state.is_fullscreen;
+                self.toggle_fullscreen(ctx);
             }
             actions::TOGGLE_WAVEFORM => {
                 self.state.is_waveform_visible = !self.state.is_waveform_visible;
@@ -717,6 +775,7 @@ impl eframe::App for LumieApp {
                 self.state.file_a.is_some(),
                 self.state.file_b.is_some(),
                 self.player_a.zoom_factor,
+                self.state.is_fullscreen,
             );
 
             if toolbar_action.reset_zoom {
@@ -757,7 +816,7 @@ impl eframe::App for LumieApp {
                 self.state.show_hotkey_dialog = true;
             }
             if toolbar_action.toggle_fullscreen {
-                self.state.is_fullscreen = !self.state.is_fullscreen;
+                self.toggle_fullscreen(ctx);
             }
 
             if self.state.is_compare_mode {
@@ -849,7 +908,7 @@ impl eframe::App for LumieApp {
 
             ui.add_space(2.0);
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(&self.state.status_message).weak().size(11.0));
+                ui.label(egui::RichText::new(&self.state.status_message).color(MONOKAI_FG).weak().size(11.0));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button(&self.state.time_display_format).on_hover_text("Switch Timecode / Frame display").clicked() {
                         self.state.time_display_format = if self.state.time_display_format == "Timecode" {
@@ -860,7 +919,7 @@ impl eframe::App for LumieApp {
                     }
                     ui.separator();
                     let zoom_pct = (self.player_a.zoom_factor * 100.0).round() as i32;
-                    let zoom_color = if zoom_pct != 100 { egui::Color32::from_rgb(56, 189, 248) } else { egui::Color32::from_rgb(160, 160, 175) };
+                    let zoom_color = if zoom_pct != 100 { MONOKAI_CYAN } else { MONOKAI_MUTED };
                     ui.label(egui::RichText::new(format!("Zoom: {}%", zoom_pct)).strong().color(zoom_color).size(11.0));
                 });
             });
@@ -877,7 +936,9 @@ impl eframe::App for LumieApp {
                         &self.state.playlist,
                         &mut self.state.selected_playlist_index,
                         self.state.watched_folder.as_deref(),
+                        self.state.scroll_to_selected,
                     );
+                    self.state.scroll_to_selected = false;
 
                     if playlist_action.add_folder {
                         if let Some(folder) = rfd::FileDialog::new()

@@ -53,11 +53,5 @@ fn main() {
         if let Err(e) = res.compile() {
             panic!("FAILED TO COMPILE WINDOWS RESOURCE: {}", e);
         }
-
-        let out_dir = env::var("OUT_DIR").unwrap();
-        let res_lib = Path::new(&out_dir).join("resource.lib");
-        if res_lib.exists() {
-            println!("cargo:rustc-link-arg={}", res_lib.display());
-        }
     }
 }

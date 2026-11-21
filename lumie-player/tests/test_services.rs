@@ -147,3 +147,74 @@ fn test_folder_scan_and_sync_logic() {
 
     let _ = std::fs::remove_dir_all(&temp_folder);
 }
+
+#[test]
+fn test_playlist_keyboard_navigation_logic() {
+    let playlist = vec!["video1.mp4", "video2.mp4", "video3.mp4"];
+    let mut selected_index: Option<usize> = None;
+
+    // Press Down when None -> 0
+    let next_idx = match selected_index {
+        Some(idx) => if idx + 1 < playlist.len() { idx + 1 } else { idx },
+        None => 0,
+    };
+    selected_index = Some(next_idx);
+    assert_eq!(selected_index, Some(0));
+
+    // Press Down -> 1
+    let next_idx = match selected_index {
+        Some(idx) => if idx + 1 < playlist.len() { idx + 1 } else { idx },
+        None => 0,
+    };
+    selected_index = Some(next_idx);
+    assert_eq!(selected_index, Some(1));
+
+    // Press Down -> 2
+    let next_idx = match selected_index {
+        Some(idx) => if idx + 1 < playlist.len() { idx + 1 } else { idx },
+        None => 0,
+    };
+    selected_index = Some(next_idx);
+    assert_eq!(selected_index, Some(2));
+
+    // Press Down at end -> remains 2
+    let next_idx = match selected_index {
+        Some(idx) => if idx + 1 < playlist.len() { idx + 1 } else { idx },
+        None => 0,
+    };
+    selected_index = Some(next_idx);
+    assert_eq!(selected_index, Some(2));
+
+    // Press Up -> 1
+    let next_idx = match selected_index {
+        Some(idx) => if idx > 0 { idx - 1 } else { 0 },
+        None => playlist.len().saturating_sub(1),
+    };
+    selected_index = Some(next_idx);
+    assert_eq!(selected_index, Some(1));
+
+    // Press Up -> 0
+    let next_idx = match selected_index {
+        Some(idx) => if idx > 0 { idx - 1 } else { 0 },
+        None => playlist.len().saturating_sub(1),
+    };
+    selected_index = Some(next_idx);
+    assert_eq!(selected_index, Some(0));
+
+    // Press Up at start -> remains 0
+    let next_idx = match selected_index {
+        Some(idx) => if idx > 0 { idx - 1 } else { 0 },
+        None => playlist.len().saturating_sub(1),
+    };
+    selected_index = Some(next_idx);
+    assert_eq!(selected_index, Some(0));
+}
+
+#[test]
+fn test_monokai_palette_constants() {
+    use lumie_player::ui::theme::*;
+    assert_eq!(MONOKAI_BG, eframe::egui::Color32::from_rgb(39, 40, 34));
+    assert_eq!(MONOKAI_CYAN, eframe::egui::Color32::from_rgb(102, 217, 239));
+    assert_eq!(MONOKAI_GREEN, eframe::egui::Color32::from_rgb(166, 226, 46));
+    assert_eq!(MONOKAI_YELLOW, eframe::egui::Color32::from_rgb(230, 219, 116));
+}

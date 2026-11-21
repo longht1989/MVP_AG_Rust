@@ -1,4 +1,5 @@
 use egui::{Color32, Context, Grid, Key, RichText, ScrollArea, ViewportBuilder, ViewportId, Window};
+use crate::ui::theme::*;
 
 pub fn render_about_dialog(
     ctx: &Context,
@@ -11,7 +12,7 @@ pub fn render_about_dialog(
 
     let draw_content = |ui: &mut egui::Ui, is_open: &mut bool| {
         ui.horizontal(|ui| {
-            ui.heading(RichText::new("About LumiePlayer").strong().color(Color32::from_rgb(56, 189, 248)));
+            ui.heading(RichText::new("About LumiePlayer").strong().color(MONOKAI_CYAN));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Close [Esc]").clicked() {
                     *is_open = false;
@@ -22,33 +23,33 @@ pub fn render_about_dialog(
 
         // App Meta
         ui.horizontal(|ui| {
-            ui.label(RichText::new("LumiePlayer").strong().size(16.0));
-            ui.label(RichText::new("v0.1.0 (Native Rust Edition)").color(Color32::from_rgb(161, 161, 170)));
+            ui.label(RichText::new("LumiePlayer").strong().size(16.0).color(MONOKAI_FG));
+            ui.label(RichText::new("v0.1.0 (Native Rust Edition)").color(MONOKAI_MUTED));
         });
         ui.label("Ứng dụng xem trước và so sánh video chất lượng cao theo từng frame (Frame-by-Frame).");
         ui.add_space(4.0);
 
         // Internal License Notice Box
         egui::Frame::NONE
-            .fill(Color32::from_rgb(30, 27, 20))
-            .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(234, 179, 8)))
+            .fill(Color32::from_rgb(45, 42, 35))
+            .stroke(egui::Stroke::new(1.0_f32, MONOKAI_YELLOW))
             .inner_margin(8.0)
             .corner_radius(4.0)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("[!] CHỈ LƯU HÀNH NỘI BỘ (INTERNAL USE ONLY)").strong().color(Color32::from_rgb(234, 179, 8)));
+                    ui.label(RichText::new("[!] CHỈ LƯU HÀNH NỘI BỘ (INTERNAL USE ONLY)").strong().color(MONOKAI_YELLOW));
                 });
                 ui.label(
                     RichText::new(
                         "Bản quyền (c) 2026. Mọi quyền được bảo lưu.\n\
                          Phần mềm là tài sản trí tuệ độc quyền và mật. Nghiêm cấm sao chép, trích xuất, chia sẻ ra ngoài,\n\
                          đăng tải kho lưu trữ công cộng hoặc thương mại hóa dưới mọi hình thức."
-                    ).size(11.5).color(Color32::from_rgb(228, 228, 231))
+                    ).size(11.5).color(MONOKAI_FG)
                 );
             });
 
         ui.add_space(8.0);
-        ui.label(RichText::new("Thư viện & Công cụ Mã nguồn mở bên thứ ba (Third-Party Licenses):").strong());
+        ui.label(RichText::new("Thư viện & Công cụ Mã nguồn mở bên thứ ba (Third-Party Licenses):").strong().color(MONOKAI_FG));
         ui.add_space(2.0);
 
         ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
@@ -58,9 +59,9 @@ pub fn render_about_dialog(
                 .spacing([16.0, 6.0])
                 .show(ui, |ui| {
                     // Header
-                    ui.label(RichText::new("Thành phần").strong());
-                    ui.label(RichText::new("Giấy phép (License)").strong().color(Color32::from_rgb(56, 189, 248)));
-                    ui.label(RichText::new("Mô tả sử dụng").strong());
+                    ui.label(RichText::new("Thành phần").strong().color(MONOKAI_FG));
+                    ui.label(RichText::new("Giấy phép (License)").strong().color(MONOKAI_CYAN));
+                    ui.label(RichText::new("Mô tả sử dụng").strong().color(MONOKAI_FG));
                     ui.end_row();
 
                     // Rows
@@ -83,9 +84,9 @@ pub fn render_about_dialog(
                     ];
 
                     for (name, lic, desc) in licenses {
-                        ui.label(RichText::new(name).strong());
-                        ui.label(RichText::new(lic).color(Color32::from_rgb(56, 189, 248)));
-                        ui.label(RichText::new(desc).color(Color32::from_rgb(161, 161, 170)));
+                        ui.label(RichText::new(name).strong().color(MONOKAI_FG));
+                        ui.label(RichText::new(lic).color(MONOKAI_CYAN));
+                        ui.label(RichText::new(desc).color(MONOKAI_MUTED));
                         ui.end_row();
                     }
                 });
@@ -93,7 +94,7 @@ pub fn render_about_dialog(
 
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Xem chi tiết tại LICENSE và THIRD_PARTY_LICENSES.md").size(11.0).color(Color32::from_rgb(113, 113, 122)));
+            ui.label(RichText::new("Xem chi tiết tại LICENSE và THIRD_PARTY_LICENSES.md").size(11.0).color(MONOKAI_MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Đóng").clicked() {
                     *is_open = false;

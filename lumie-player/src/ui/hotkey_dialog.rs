@@ -1,5 +1,6 @@
 use egui::{Color32, Context, Grid, Key, RichText, ScrollArea, ViewportBuilder, ViewportId, Window};
 use crate::services::hotkey_manager::{egui_key_to_str, HotkeyManager};
+use crate::ui::theme::*;
 
 pub fn render_hotkey_dialog(
     ctx: &Context,
@@ -77,21 +78,21 @@ pub fn render_hotkey_dialog(
                         .num_columns(4)
                         .spacing([15.0, 6.0])
                         .show(ui, |ui| {
-                            ui.label(RichText::new("Action").strong());
-                            ui.label(RichText::new("Category").strong());
-                            ui.label(RichText::new("Shortcut").strong().color(Color32::from_rgb(56, 189, 248)));
-                            ui.label(RichText::new("Reset").strong());
+                            ui.label(RichText::new("Action").strong().color(MONOKAI_FG));
+                            ui.label(RichText::new("Category").strong().color(MONOKAI_FG));
+                            ui.label(RichText::new("Shortcut").strong().color(MONOKAI_CYAN));
+                            ui.label(RichText::new("Reset").strong().color(MONOKAI_FG));
                             ui.end_row();
 
                             for binding in hotkey_mgr.bindings_mut() {
-                                ui.label(&binding.display_name);
-                                ui.label(RichText::new(&binding.category).weak().size(11.0));
+                                ui.label(RichText::new(&binding.display_name).color(MONOKAI_FG));
+                                ui.label(RichText::new(&binding.category).color(MONOKAI_MUTED).size(11.0));
 
                                 let is_recording_this = is_recording.as_deref() == Some(&binding.action_id);
                                 let btn_text = if is_recording_this {
-                                    RichText::new("[Press key combination...]").color(Color32::from_rgb(234, 179, 8)).strong()
+                                    RichText::new("[Press key combination...]").color(MONOKAI_YELLOW).strong()
                                 } else {
-                                    RichText::new(binding.display_chord()).monospace().strong()
+                                    RichText::new(binding.display_chord()).monospace().strong().color(MONOKAI_CYAN)
                                 };
 
                                 if ui.button(btn_text).clicked() {
@@ -152,21 +153,21 @@ pub fn render_hotkey_dialog(
                             .num_columns(4)
                             .spacing([15.0, 6.0])
                             .show(ui, |ui| {
-                                ui.label(RichText::new("Action").strong());
-                                ui.label(RichText::new("Category").strong());
-                                ui.label(RichText::new("Shortcut").strong().color(Color32::from_rgb(56, 189, 248)));
-                                ui.label(RichText::new("Reset").strong());
+                                ui.label(RichText::new("Action").strong().color(MONOKAI_FG));
+                                ui.label(RichText::new("Category").strong().color(MONOKAI_FG));
+                                ui.label(RichText::new("Shortcut").strong().color(MONOKAI_CYAN));
+                                ui.label(RichText::new("Reset").strong().color(MONOKAI_FG));
                                 ui.end_row();
 
                                 for binding in hotkey_mgr.bindings_mut() {
-                                    ui.label(&binding.display_name);
-                                    ui.label(RichText::new(&binding.category).weak().size(11.0));
+                                    ui.label(RichText::new(&binding.display_name).color(MONOKAI_FG));
+                                    ui.label(RichText::new(&binding.category).color(MONOKAI_MUTED).size(11.0));
 
                                     let is_recording_this = is_recording.as_deref() == Some(&binding.action_id);
                                     let btn_text = if is_recording_this {
-                                        RichText::new("[Press key combination...]").color(Color32::from_rgb(234, 179, 8)).strong()
+                                        RichText::new("[Press key combination...]").color(MONOKAI_YELLOW).strong()
                                     } else {
-                                        RichText::new(binding.display_chord()).monospace().strong()
+                                        RichText::new(binding.display_chord()).monospace().strong().color(MONOKAI_CYAN)
                                     };
 
                                     if ui.button(btn_text).clicked() {

@@ -1,5 +1,6 @@
 use egui::{Color32, RichText, Ui};
 use crate::state::app_state::CompareLayout;
+use crate::ui::theme::*;
 
 pub struct ToolbarAction {
     pub open_file_a: bool,
@@ -24,6 +25,7 @@ pub fn render_toolbar(
     _has_file_a: bool,
     _has_file_b: bool,
     zoom_factor: f64,
+    is_fullscreen: bool,
 ) -> ToolbarAction {
     let mut action = ToolbarAction {
         open_file_a: false,
@@ -41,7 +43,7 @@ pub fn render_toolbar(
 
     ui.horizontal(|ui| {
         // App Title / Brand
-        ui.label(RichText::new("LumiePlayer").strong().size(15.0).color(Color32::from_rgb(56, 189, 248)));
+        ui.label(RichText::new("LumiePlayer").strong().size(15.0).color(MONOKAI_CYAN));
         ui.separator();
 
         // Open Video A
@@ -59,9 +61,9 @@ pub fn render_toolbar(
         // Compare Mode Toggle
         let compare_text = if is_compare_mode { "Compare: ON" } else { "Compare: OFF" };
         let compare_btn = if is_compare_mode {
-            RichText::new(compare_text).strong().color(Color32::from_rgb(56, 189, 248))
+            RichText::new(compare_text).strong().color(MONOKAI_YELLOW)
         } else {
-            RichText::new(compare_text)
+            RichText::new(compare_text).color(MONOKAI_FG)
         };
         if ui.button(compare_btn).clicked() {
             action.toggle_compare = true;
@@ -102,9 +104,9 @@ pub fn render_toolbar(
         // Zoom percentage & reset
         let zoom_pct = (zoom_factor * 100.0).round() as i32;
         let zoom_color = if zoom_pct != 100 {
-            Color32::from_rgb(56, 189, 248)
+            MONOKAI_ORANGE
         } else {
-            Color32::from_rgb(160, 160, 175)
+            MONOKAI_MUTED
         };
         ui.label(RichText::new(format!("Zoom: {}%", zoom_pct)).strong().color(zoom_color));
         if zoom_pct != 100 {
@@ -114,7 +116,9 @@ pub fn render_toolbar(
         }
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("Fullscreen").on_hover_text("Toggle Fullscreen [F]").clicked() {
+            let fs_text = if is_fullscreen { "🗗 Exit Fullscreen" } else { "⛶ Fullscreen" };
+            let fs_color = if is_fullscreen { MONOKAI_GREEN } else { MONOKAI_FG };
+            if ui.button(RichText::new(fs_text).color(fs_color)).on_hover_text("Toggle Fullscreen [F11 / F / Esc]").clicked() {
                 action.toggle_fullscreen = true;
             }
 

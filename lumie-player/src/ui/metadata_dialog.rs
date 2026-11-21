@@ -1,5 +1,6 @@
 use egui::{Color32, Context, Grid, Key, RichText, ScrollArea, ViewportBuilder, ViewportId, Window};
 use crate::models::MediaMetadata;
+use crate::ui::theme::*;
 
 pub fn render_metadata_dialog(
     ctx: &Context,
@@ -30,9 +31,9 @@ pub fn render_metadata_dialog(
                 .spacing([20.0, 6.0])
                 .show(ui, |ui| {
                     // Header
-                    ui.label(RichText::new("Property").strong());
-                    ui.label(RichText::new("Video A").strong().color(Color32::from_rgb(56, 189, 248)));
-                    ui.label(RichText::new("Video B").strong().color(Color32::from_rgb(234, 179, 8)));
+                    ui.label(RichText::new("Property").strong().color(MONOKAI_FG));
+                    ui.label(RichText::new("Video A").strong().color(MONOKAI_CYAN));
+                    ui.label(RichText::new("Video B").strong().color(MONOKAI_YELLOW));
                     ui.end_row();
 
                     // File name

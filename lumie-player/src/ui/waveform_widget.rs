@@ -1,4 +1,5 @@
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use crate::ui::theme::*;
 use crate::utils::timecode::format_timecode;
 
 pub fn render_waveform(
@@ -15,7 +16,7 @@ pub fn render_waveform(
     let painter = ui.painter_at(rect);
 
     // Background
-    painter.rect_filled(rect, 4.0, Color32::from_rgb(20, 20, 23));
+    painter.rect_filled(rect, 4.0, MONOKAI_PANEL);
 
     let mut seek_target = None;
     if response.clicked() || response.dragged() {
@@ -33,7 +34,7 @@ pub fn render_waveform(
             egui::Align2::CENTER_CENTER,
             "No audio waveform available",
             egui::FontId::proportional(12.0),
-            Color32::from_rgb(100, 100, 110),
+            MONOKAI_MUTED,
         );
         return seek_target;
     }
@@ -42,8 +43,8 @@ pub fn render_waveform(
     let played_x = rect.left() + progress * rect.width();
 
     // Symmetrical Mirrored Waveform
-    let played_color = Color32::from_rgb(56, 189, 248);  // Neon Cyan #38BDF8
-    let unplayed_color = Color32::from_rgb(63, 63, 70); // Muted Zinc #3F3F46
+    let played_color = MONOKAI_GREEN; // Monokai Green #A6E22E
+    let unplayed_color = MONOKAI_MUTED; // Monokai Muted Olive #75715E
     let center_y = rect.center().y;
     let max_half_h = (rect.height() / 2.0) - 4.0;
 
@@ -83,9 +84,9 @@ pub fn render_waveform(
                 Pos2::new(start_x, rect.top()),
                 Pos2::new(end_x, rect.bottom()),
             );
-            painter.rect_filled(loop_rect, 0.0, Color32::from_rgba_unmultiplied(234, 179, 8, 45));
-            painter.line_segment([Pos2::new(start_x, rect.top()), Pos2::new(start_x, rect.bottom())], Stroke::new(1.5f32, Color32::from_rgb(234, 179, 8)));
-            painter.line_segment([Pos2::new(end_x, rect.top()), Pos2::new(end_x, rect.bottom())], Stroke::new(1.5f32, Color32::from_rgb(234, 179, 8)));
+            painter.rect_filled(loop_rect, 0.0, Color32::from_rgba_unmultiplied(230, 219, 116, 45));
+            painter.line_segment([Pos2::new(start_x, rect.top()), Pos2::new(start_x, rect.bottom())], Stroke::new(1.5f32, MONOKAI_YELLOW));
+            painter.line_segment([Pos2::new(end_x, rect.top()), Pos2::new(end_x, rect.bottom())], Stroke::new(1.5f32, MONOKAI_YELLOW));
         }
     }
 
