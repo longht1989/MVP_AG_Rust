@@ -78,6 +78,16 @@ impl VideoHost {
                 SetWindowLongW(parent, GWL_STYLE, (parent_style | WS_CLIPCHILDREN) as i32);
             }
 
+            // Force native Windows Titlebar and borders to Dark Mode
+            enable_window_dark_mode(parent);
+
+            // Bind native Windows Taskbar and Titlebar icon from embedded resource
+            let hicon = LoadIconW(hinstance, 1 as *const u16);
+            if !hicon.is_null() {
+                SendMessageW(parent, WM_SETICON, 1, hicon as isize);
+                SendMessageW(parent, WM_SETICON, 0, hicon as isize);
+            }
+
             // Register dedicated window class for video with no background brush and transparent hit-testing
             let class_name: Vec<u16> = "LumieVideoHostClass\0".encode_utf16().collect();
             let mut wc: WNDCLASSEXW = std::mem::zeroed();
@@ -343,8 +353,32 @@ pub fn show_viewport_context_menu(zoom_pct: i32) -> u32 {
     }
 }
 
-#[cfg(not(windows))]
-pub fn show_viewport_context_menu(_zoom_pct: i32) -> u32 {
-    0
+#[cfg(windows)]
+unsafe fn enable_window_dark_mode(hwnd: HWND) {
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
+    unsafe {
+        let dwm_module = LoadLibraryA(b"dwmapi.dll\0".as_ptr());
+        if !dwm_module.is_null() {
+            let func_ptr = GetProcAddress(dwm_module, b"DwmSetWindowAttribute\0".as_ptr());
+            if let Some(dwm_set_attr) = func_ptr {
+                type DwmSetAttrFn = unsafe extern "system" fn(
+                    HWND,
+                    u32,
+                    *const std::ffi::c_void,
+                    u32,
+                ) -> i32;
+                let dwm_set_attr: DwmSetAttrFn = std::mem::transmute(dwm_set_attr);
+                let dark_mode: BOOL = 1;
+                // 20 = DWMWA_USE_IMMERSIVE_DARK_MODE (Windows 10 20H1+ and Windows 11)
+                let _ = dwm_set_attr(hwnd, 20, &dark_mode as *const _ as *const _, std::mem::size_of::<BOOL>() as u32);
+                // 19 = DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 (Windows 10 1809 - 1909)
+                let _ = dwm_set_attr(hwnd, 19, &dark_mode as *const _ as *const _, std::mem::size_of::<BOOL>() as u32);
+            }
+        }
+    }
 }
+
+#[cfg(not(windows))]
+unsafe fn enable_window_dark_mode(_hwnd: HWND) {}
+
 

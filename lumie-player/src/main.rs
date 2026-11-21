@@ -35,6 +35,19 @@ fn main() -> eframe::Result<()> {
 }
 
 fn load_icon() -> egui::IconData {
+    // 1. Prioritize built-in embedded favicon.png (guarantees icon availability in all environments)
+    const EMBEDDED_FAVICON: &[u8] = include_bytes!("../assets/favicon.png");
+    if let Ok(img) = image::load_from_memory(EMBEDDED_FAVICON) {
+        let rgba = img.to_rgba8();
+        let (width, height) = rgba.dimensions();
+        return egui::IconData {
+            rgba: rgba.into_raw(),
+            width,
+            height,
+        };
+    }
+
+    // 2. Fallback to favicon.png alongside executable if present
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))

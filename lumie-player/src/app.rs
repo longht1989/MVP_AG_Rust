@@ -85,7 +85,10 @@ impl LumieApp {
         let mut visuals = egui::Visuals::dark();
         visuals.panel_fill = egui::Color32::from_rgb(18, 18, 20);
         visuals.window_fill = egui::Color32::from_rgb(24, 24, 28);
-        cc.egui_ctx.set_visuals(visuals);
+        cc.egui_ctx.set_visuals(visuals.clone());
+        cc.egui_ctx.set_visuals_of(egui::Theme::Dark, visuals.clone());
+        cc.egui_ctx.set_visuals_of(egui::Theme::Light, visuals.clone());
+        cc.egui_ctx.set_theme(egui::Theme::Dark);
 
         let tokio_rt = Runtime::new().expect("Failed to initialize tokio runtime");
         let (async_tx, async_rx) = unbounded();

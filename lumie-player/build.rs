@@ -40,4 +40,13 @@ fn main() {
     copy_file(&mpv_dll, "libmpv-2.dll");
     copy_file(&ffmpeg_exe, "ffmpeg.exe");
     copy_file(&ffprobe_exe, "ffprobe.exe");
+
+    #[cfg(windows)]
+    {
+        let mut res = winres::WindowsResource::new();
+        res.set_icon("assets/app.ico");
+        if let Err(e) = res.compile() {
+            eprintln!("cargo:warning=Failed to compile windows resource: {}", e);
+        }
+    }
 }
