@@ -359,9 +359,9 @@ fn test_viewport_pan_hand_tool_direction() {
     let pan_x = (drag_delta_x / rect_w) as f64 * 2.0;
     let pan_y = (drag_delta_y / rect_h) as f64 * 2.0;
 
-    // Hand tool calculation: inverted axes to pull content with mouse movement
-    let pan_delta = (-pan_x, pan_y);
+    // Hand tool calculation: inverted axes for both X and Y to pull content with mouse movement
+    let pan_delta = (-pan_x, -pan_y);
 
     assert!(pan_delta.0 < 0.0);
-    assert!(pan_delta.1 > 0.0);
+    assert!(pan_delta.1 < 0.0);
 }
