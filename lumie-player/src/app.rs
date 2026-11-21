@@ -146,6 +146,10 @@ impl LumieApp {
                 "--metadata" => app.state.show_metadata_dialog = true,
                 "--jump" => app.state.show_jump_dialog = true,
                 "--about" => app.state.show_about_dialog = true,
+                "--test-loop" => {
+                    app.coordinator.loop_start = Some(2.0);
+                    app.coordinator.loop_end = Some(6.5);
+                }
                 "--screenshot" => {
                     if let Some(path) = iter.next() {
                         screenshot_path = Some(path);

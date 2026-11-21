@@ -80,26 +80,78 @@ pub fn render_timeline(
         // Background Track (unplayed)
         painter.rect_filled(track_rect, 3.0, MONOKAI_HIGHLIGHT);
 
-        // A-B Loop highlight region
-        if let (Some(start), Some(end)) = (loop_start, loop_end) {
-            if end > start && duration > 0.0 {
-                let start_x = rect.left() + ((start / duration).clamp(0.0, 1.0) as f32 * rect.width());
-                let end_x = rect.left() + ((end / duration).clamp(0.0, 1.0) as f32 * rect.width());
-                let loop_rect = Rect::from_min_max(
-                    Pos2::new(start_x, track_y - 1.0),
-                    Pos2::new(end_x, track_y + track_h + 1.0),
-                );
-                painter.rect_filled(loop_rect, 2.0, Color32::from_rgba_unmultiplied(230, 219, 116, 70));
-                painter.line_segment([Pos2::new(start_x, track_y - 3.0), Pos2::new(start_x, track_y + track_h + 3.0)], Stroke::new(2.0_f32, MONOKAI_YELLOW));
-                painter.line_segment([Pos2::new(end_x, track_y - 3.0), Pos2::new(end_x, track_y + track_h + 3.0)], Stroke::new(2.0_f32, MONOKAI_YELLOW));
-            }
-        }
-
         // Progress Track (played)
         let played_width = progress * rect.width();
         if played_width > 0.0 {
             let played_rect = Rect::from_min_size(Pos2::new(rect.left(), track_y), Vec2::new(played_width, track_h));
             painter.rect_filled(played_rect, 3.0, MONOKAI_CYAN);
+        }
+
+        // --- Prominent Mark A-B Loop Range & Markers (Drawn on top of progress track) ---
+        if duration > 0.0 {
+            if let (Some(start), Some(end)) = (loop_start, loop_end) {
+                if end > start {
+                    let start_x = rect.left() + ((start / duration).clamp(0.0, 1.0) as f32 * rect.width());
+                    let end_x = rect.left() + ((end / duration).clamp(0.0, 1.0) as f32 * rect.width());
+
+                    // Golden luminous highlight band spanning full track height plus extra thickness
+                    let loop_rect = Rect::from_min_max(
+                        Pos2::new(start_x, track_y - 2.0),
+                        Pos2::new(end_x, track_y + track_h + 2.0),
+                    );
+                    painter.rect_filled(loop_rect, 2.0, Color32::from_rgba_unmultiplied(230, 219, 116, 110));
+
+                    // Top & bottom bounding lines for the active loop region
+                    painter.line_segment([Pos2::new(start_x, track_y - 2.0), Pos2::new(end_x, track_y - 2.0)], Stroke::new(1.5_f32, MONOKAI_YELLOW));
+                    painter.line_segment([Pos2::new(start_x, track_y + track_h + 2.0), Pos2::new(end_x, track_y + track_h + 2.0)], Stroke::new(1.5_f32, MONOKAI_YELLOW));
+
+                    // Mark In (A) vertical bracket and flag
+                    let mark_a_top = track_y - 8.0;
+                    let mark_a_bot = track_y + track_h + 6.0;
+                    painter.line_segment([Pos2::new(start_x, mark_a_top), Pos2::new(start_x, mark_a_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+                    painter.line_segment([Pos2::new(start_x, mark_a_top), Pos2::new(start_x + 5.0, mark_a_top)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+                    painter.line_segment([Pos2::new(start_x, mark_a_bot), Pos2::new(start_x + 5.0, mark_a_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+
+                    // Mark In "A" Badge
+                    let badge_a_rect = Rect::from_min_size(Pos2::new(start_x - 11.0, mark_a_top - 1.0), Vec2::new(10.0, 11.0));
+                    painter.rect_filled(badge_a_rect, 2.0, MONOKAI_YELLOW);
+                    painter.text(badge_a_rect.center(), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(8.5), MONOKAI_BG);
+
+                    // Mark Out (B) vertical bracket and flag
+                    let mark_b_top = track_y - 8.0;
+                    let mark_b_bot = track_y + track_h + 6.0;
+                    painter.line_segment([Pos2::new(end_x, mark_b_top), Pos2::new(end_x, mark_b_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+                    painter.line_segment([Pos2::new(end_x, mark_b_top), Pos2::new(end_x - 5.0, mark_b_top)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+                    painter.line_segment([Pos2::new(end_x, mark_b_bot), Pos2::new(end_x - 5.0, mark_b_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+
+                    // Mark Out "B" Badge
+                    let badge_b_rect = Rect::from_min_size(Pos2::new(end_x + 1.0, mark_b_top - 1.0), Vec2::new(10.0, 11.0));
+                    painter.rect_filled(badge_b_rect, 2.0, MONOKAI_YELLOW);
+                    painter.text(badge_b_rect.center(), egui::Align2::CENTER_CENTER, "B", egui::FontId::proportional(8.5), MONOKAI_BG);
+                }
+            } else if let Some(start) = loop_start {
+                let start_x = rect.left() + ((start / duration).clamp(0.0, 1.0) as f32 * rect.width());
+                let mark_a_top = track_y - 8.0;
+                let mark_a_bot = track_y + track_h + 6.0;
+                painter.line_segment([Pos2::new(start_x, mark_a_top), Pos2::new(start_x, mark_a_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+                painter.line_segment([Pos2::new(start_x, mark_a_top), Pos2::new(start_x + 5.0, mark_a_top)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+                painter.line_segment([Pos2::new(start_x, mark_a_bot), Pos2::new(start_x + 5.0, mark_a_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+
+                let badge_a_rect = Rect::from_min_size(Pos2::new(start_x - 11.0, mark_a_top - 1.0), Vec2::new(10.0, 11.0));
+                painter.rect_filled(badge_a_rect, 2.0, MONOKAI_YELLOW);
+                painter.text(badge_a_rect.center(), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(8.5), MONOKAI_BG);
+            } else if let Some(end) = loop_end {
+                let end_x = rect.left() + ((end / duration).clamp(0.0, 1.0) as f32 * rect.width());
+                let mark_b_top = track_y - 8.0;
+                let mark_b_bot = track_y + track_h + 6.0;
+                painter.line_segment([Pos2::new(end_x, mark_b_top), Pos2::new(end_x, mark_b_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+                painter.line_segment([Pos2::new(end_x, mark_b_top), Pos2::new(end_x - 5.0, mark_b_top)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+                painter.line_segment([Pos2::new(end_x, mark_b_bot), Pos2::new(end_x - 5.0, mark_b_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+
+                let badge_b_rect = Rect::from_min_size(Pos2::new(end_x + 1.0, mark_b_top - 1.0), Vec2::new(10.0, 11.0));
+                painter.rect_filled(badge_b_rect, 2.0, MONOKAI_YELLOW);
+                painter.text(badge_b_rect.center(), egui::Align2::CENTER_CENTER, "B", egui::FontId::proportional(8.5), MONOKAI_BG);
+            }
         }
 
         // Playhead position
@@ -227,11 +279,15 @@ pub fn render_timeline(
 
                 ui.separator();
 
-                // Volume slider
-                let vol_slider = Slider::new(volume, 0.0..=100.0)
-                    .show_value(false)
-                    .text("");
-                ui.add_sized([65.0, 14.0], vol_slider);
+                // Volume slider with vibrant active trailing fill
+                ui.scope(|ui| {
+                    ui.visuals_mut().selection.bg_fill = MONOKAI_CYAN;
+                    let vol_slider = Slider::new(volume, 0.0..=100.0)
+                        .show_value(false)
+                        .trailing_fill(true)
+                        .text("");
+                    ui.add_sized([65.0, 14.0], vol_slider);
+                });
 
                 // --- Stereo Audio VU Meter ---
                 let vu_size = Vec2::new(12.0, 16.0);

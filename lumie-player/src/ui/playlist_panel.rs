@@ -118,8 +118,12 @@ pub fn render_playlist_panel(
                         RichText::new(&display_text).color(MONOKAI_FG)
                     };
 
-                    let res = ui.add_sized([avail_w, 20.0], egui::SelectableLabel::new(is_selected, label))
-                        .on_hover_text(format!("{}\n{}", full_name, item.file_path));
+                    let res = ui.allocate_ui_with_layout(
+                        egui::vec2(avail_w, 20.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| ui.selectable_label(is_selected, label),
+                    ).inner
+                    .on_hover_text(format!("{}\n{}", full_name, item.file_path));
 
                     if is_selected && scroll_to_selected {
                         res.scroll_to_me(Some(egui::Align::Center));
