@@ -45,12 +45,19 @@ fn main() {
     #[cfg(windows)]
     {
         let mut res = winres::WindowsResource::new();
-        res.set_icon("assets/app.ico");
+        let icon_path = Path::new(&manifest_dir).join("assets").join("app.ico");
+        res.set_icon(icon_path.to_str().unwrap());
         res.set("ProductName", "LumiePlayer");
         res.set("FileDescription", "LumiePlayer - Video Inspection & Comparison");
         res.set("LegalCopyright", "Copyright (c) 2026 LumiePlayer (Internal Use Only)");
         if let Err(e) = res.compile() {
-            eprintln!("cargo:warning=Failed to compile windows resource: {}", e);
+            panic!("FAILED TO COMPILE WINDOWS RESOURCE: {}", e);
+        }
+
+        let out_dir = env::var("OUT_DIR").unwrap();
+        let res_lib = Path::new(&out_dir).join("resource.lib");
+        if res_lib.exists() {
+            println!("cargo:rustc-link-arg={}", res_lib.display());
         }
     }
 }

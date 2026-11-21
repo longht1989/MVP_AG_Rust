@@ -85,3 +85,8 @@ Theo bản lộ trình 4 Phase trong [migration_plan_rust.md](file:///d:/LONGHT/
 - [x] Đảm bảo an toàn khi phát: nếu file đang phát bị xóa khỏi đĩa, ứng dụng giữ nguyên bộ đệm (buffer) của `mpv` phát tiếp không gián đoạn, chỉ gỡ file khỏi Playlist và cập nhật thông báo trạng thái.
 - [x] Nâng cấp UI Playlist Panel với layout 2 tầng thoáng đãng, bổ sung nút `+ Folder`, nhãn trạng thái `📁 [Tên Folder] ● Sync` và hỗ trợ kéo thả cả thư mục vào ứng dụng.
 - [x] Chạy toàn bộ test suites (`test_services`, `test_render`, `timecode`, `folder_sync`) đạt 100% PASS, biên dịch bản Release hoàn thiện và cập nhật `dist/windows/LumiePlayer.exe`.
+- [x] Khắc phục triệt để lỗi icon/thumbnail của `LumiePlayer.exe` và `app.ico` trong Windows Explorer:
+  - Tạo lại `app.ico` (43,476 bytes) chuẩn Windows ICO nhị phân gồm 7 layer (DIB 32-bit cho 16, 24, 32, 48, 64 và PNG cho 128, 256), khắc phục lỗi header `size=1` trước đó.
+  - Cập nhật `build.rs` bổ sung `cargo:rustc-link-arg` truyền trực tiếp `resource.lib` vào MSVC linker của binary `main.rs`, ngăn linker loại bỏ (strip) resource icon tĩnh.
+  - Xác thực trực tiếp qua Win32 API: `LumiePlayer.exe` đã chứa đầy đủ `RT_GROUP_ICON` và 7 `RT_ICON`, `ExtractAssociatedIcon` trích xuất đúng 100% logo LumiePlayer.
+  - Gửi tín hiệu Win32 `SHChangeNotify(SHCNE_ASSOCCHANGED)` làm mới icon cache của Windows Explorer ngay lập tức.
