@@ -1,6 +1,12 @@
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use crate::ui::theme::*;
+use crate::ui::timeline::AbDragMode;
 use crate::utils::timecode::format_timecode;
+
+pub struct WaveformAction {
+    pub seek_to: Option<f64>,
+    pub update_loop_range: Option<(Option<f64>, Option<f64>)>,
+}
 
 pub fn render_waveform(
     ui: &mut Ui,
@@ -10,7 +16,12 @@ pub fn render_waveform(
     loop_start: Option<f64>,
     loop_end: Option<f64>,
     height: f32,
-) -> Option<f64> {
+) -> WaveformAction {
+    let mut action = WaveformAction {
+        seek_to: None,
+        update_loop_range: None,
+    };
+
     let desired_size = Vec2::new(ui.available_width(), height);
     let (rect, response) = ui.allocate_exact_size(desired_size, Sense::click_and_drag());
     let painter = ui.painter_at(rect);
@@ -18,12 +29,121 @@ pub fn render_waveform(
     // Background
     painter.rect_filled(rect, 4.0, MONOKAI_PANEL);
 
-    let mut seek_target = None;
-    if response.clicked() || response.dragged() {
+    let drag_id = ui.id().with("waveform_ab_drag_mode");
+    let edge_thresh: f32 = 8.0;
+
+    let (start_x_opt, end_x_opt) = if duration > 0.0 {
+        (
+            loop_start.map(|s| rect.left() + ((s / duration).clamp(0.0, 1.0) as f32 * rect.width())),
+            loop_end.map(|e| rect.left() + ((e / duration).clamp(0.0, 1.0) as f32 * rect.width())),
+        )
+    } else {
+        (None, None)
+    };
+
+    // 1. Detect drag start
+    if response.drag_started() {
         if let Some(pos) = response.interact_pointer_pos() {
-            let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
-            if duration > 0.0 {
-                seek_target = Some(ratio as f64 * duration);
+            let mode = match (start_x_opt, end_x_opt) {
+                (Some(sx), Some(ex)) => {
+                    let near_a = (pos.x - sx).abs() <= edge_thresh;
+                    let near_b = (pos.x - ex).abs() <= edge_thresh;
+                    if near_a && near_b {
+                        if pos.x < (sx + ex) / 2.0 {
+                            AbDragMode::EdgeA
+                        } else {
+                            AbDragMode::EdgeB
+                        }
+                    } else if near_a {
+                        AbDragMode::EdgeA
+                    } else if near_b {
+                        AbDragMode::EdgeB
+                    } else if pos.x > sx && pos.x < ex {
+                        AbDragMode::Segment {
+                            initial_start: loop_start.unwrap(),
+                            initial_end: loop_end.unwrap(),
+                            start_pointer_x: pos.x,
+                        }
+                    } else {
+                        AbDragMode::Seek
+                    }
+                }
+                (Some(sx), None) => {
+                    if (pos.x - sx).abs() <= edge_thresh {
+                        AbDragMode::EdgeA
+                    } else {
+                        AbDragMode::Seek
+                    }
+                }
+                (None, Some(ex)) => {
+                    if (pos.x - ex).abs() <= edge_thresh {
+                        AbDragMode::EdgeB
+                    } else {
+                        AbDragMode::Seek
+                    }
+                }
+                _ => AbDragMode::Seek,
+            };
+            ui.data_mut(|d| d.insert_temp(drag_id, mode));
+        }
+    }
+
+    // 2. Handle active dragging
+    if response.dragged() {
+        let mode = ui.data_mut(|d| d.get_temp::<AbDragMode>(drag_id)).unwrap_or(AbDragMode::Seek);
+        if let Some(pos) = response.interact_pointer_pos() {
+            match mode {
+                AbDragMode::EdgeA => {
+                    let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                    let mut new_s = ratio * duration;
+                    if let Some(e) = loop_end {
+                        new_s = new_s.min((e - 0.05).max(0.0));
+                    }
+                    action.update_loop_range = Some((Some(new_s), loop_end));
+                    ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                }
+                AbDragMode::EdgeB => {
+                    let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                    let mut new_e = ratio * duration;
+                    if let Some(s) = loop_start {
+                        new_e = new_e.max((s + 0.05).min(duration));
+                    }
+                    action.update_loop_range = Some((loop_start, Some(new_e)));
+                    ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                }
+                AbDragMode::Segment { initial_start, initial_end, start_pointer_x } => {
+                    let delta_x = pos.x - start_pointer_x;
+                    let delta_t = (delta_x / rect.width()) as f64 * duration;
+                    let seg_len = (initial_end - initial_start).max(0.05);
+                    let max_start = (duration - seg_len).max(0.0);
+                    let new_s = (initial_start + delta_t).clamp(0.0, max_start);
+                    let new_e = (new_s + seg_len).min(duration);
+                    action.update_loop_range = Some((Some(new_s), Some(new_e)));
+                    ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grabbing);
+                }
+                AbDragMode::Seek | AbDragMode::None => {
+                    if duration > 0.0 {
+                        let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                        action.seek_to = Some(ratio * duration);
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Clear drag state on stop
+    if response.drag_stopped() {
+        ui.data_mut(|d| d.remove::<AbDragMode>(drag_id));
+    }
+
+    // 4. Handle clicks
+    if response.clicked() {
+        if let Some(pos) = response.interact_pointer_pos() {
+            let near_a = start_x_opt.map_or(false, |sx| (pos.x - sx).abs() <= edge_thresh);
+            let near_b = end_x_opt.map_or(false, |ex| (pos.x - ex).abs() <= edge_thresh);
+            if !near_a && !near_b && duration > 0.0 {
+                let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                action.seek_to = Some(ratio * duration);
             }
         }
     }
@@ -36,7 +156,7 @@ pub fn render_waveform(
             egui::FontId::proportional(12.0),
             MONOKAI_MUTED,
         );
-        return seek_target;
+        return action;
     }
 
     let progress = (current_pos / duration).clamp(0.0, 1.0) as f32;
@@ -75,18 +195,42 @@ pub fn render_waveform(
         );
     }
 
-    // A-B Loop highlight
-    if let (Some(start), Some(end)) = (loop_start, loop_end) {
-        if end > start && duration > 0.0 {
+    // A-B Loop highlight and Badges
+    if duration > 0.0 {
+        if let (Some(start), Some(end)) = (loop_start, loop_end) {
+            if end > start {
+                let start_x = rect.left() + ((start / duration).clamp(0.0, 1.0) as f32 * rect.width());
+                let end_x = rect.left() + ((end / duration).clamp(0.0, 1.0) as f32 * rect.width());
+                let loop_rect = Rect::from_min_max(
+                    Pos2::new(start_x, rect.top()),
+                    Pos2::new(end_x, rect.bottom()),
+                );
+                painter.rect_filled(loop_rect, 0.0, Color32::from_rgba_unmultiplied(230, 219, 116, 45));
+                painter.line_segment([Pos2::new(start_x, rect.top()), Pos2::new(start_x, rect.bottom())], Stroke::new(2.0f32, MONOKAI_YELLOW));
+                painter.line_segment([Pos2::new(end_x, rect.top()), Pos2::new(end_x, rect.bottom())], Stroke::new(2.0f32, MONOKAI_YELLOW));
+
+                // Mark In "A" Badge
+                let badge_a_rect = Rect::from_min_size(Pos2::new(start_x - 11.0, rect.top() + 2.0), Vec2::new(10.0, 11.0));
+                painter.rect_filled(badge_a_rect, 2.0, MONOKAI_YELLOW);
+                painter.text(badge_a_rect.center(), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(8.5), MONOKAI_BG);
+
+                // Mark Out "B" Badge
+                let badge_b_rect = Rect::from_min_size(Pos2::new(end_x + 1.0, rect.top() + 2.0), Vec2::new(10.0, 11.0));
+                painter.rect_filled(badge_b_rect, 2.0, MONOKAI_YELLOW);
+                painter.text(badge_b_rect.center(), egui::Align2::CENTER_CENTER, "B", egui::FontId::proportional(8.5), MONOKAI_BG);
+            }
+        } else if let Some(start) = loop_start {
             let start_x = rect.left() + ((start / duration).clamp(0.0, 1.0) as f32 * rect.width());
+            painter.line_segment([Pos2::new(start_x, rect.top()), Pos2::new(start_x, rect.bottom())], Stroke::new(2.0f32, MONOKAI_YELLOW));
+            let badge_a_rect = Rect::from_min_size(Pos2::new(start_x - 11.0, rect.top() + 2.0), Vec2::new(10.0, 11.0));
+            painter.rect_filled(badge_a_rect, 2.0, MONOKAI_YELLOW);
+            painter.text(badge_a_rect.center(), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(8.5), MONOKAI_BG);
+        } else if let Some(end) = loop_end {
             let end_x = rect.left() + ((end / duration).clamp(0.0, 1.0) as f32 * rect.width());
-            let loop_rect = Rect::from_min_max(
-                Pos2::new(start_x, rect.top()),
-                Pos2::new(end_x, rect.bottom()),
-            );
-            painter.rect_filled(loop_rect, 0.0, Color32::from_rgba_unmultiplied(230, 219, 116, 45));
-            painter.line_segment([Pos2::new(start_x, rect.top()), Pos2::new(start_x, rect.bottom())], Stroke::new(1.5f32, MONOKAI_YELLOW));
-            painter.line_segment([Pos2::new(end_x, rect.top()), Pos2::new(end_x, rect.bottom())], Stroke::new(1.5f32, MONOKAI_YELLOW));
+            painter.line_segment([Pos2::new(end_x, rect.top()), Pos2::new(end_x, rect.bottom())], Stroke::new(2.0f32, MONOKAI_YELLOW));
+            let badge_b_rect = Rect::from_min_size(Pos2::new(end_x + 1.0, rect.top() + 2.0), Vec2::new(10.0, 11.0));
+            painter.rect_filled(badge_b_rect, 2.0, MONOKAI_YELLOW);
+            painter.text(badge_b_rect.center(), egui::Align2::CENTER_CENTER, "B", egui::FontId::proportional(8.5), MONOKAI_BG);
         }
     }
 
@@ -98,19 +242,77 @@ pub fn render_waveform(
     painter.circle_filled(Pos2::new(played_x, rect.top() + 4.0), 4.0, Color32::WHITE);
     painter.circle_filled(Pos2::new(played_x, rect.bottom() - 4.0), 4.0, Color32::WHITE);
 
-    // Hover tooltip with floating timecode
-    if let Some(hover_pos) = response.hover_pos() {
-        let hover_ratio = ((hover_pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
-        let hover_time = hover_ratio as f64 * duration;
-
-        painter.line_segment(
-            [Pos2::new(hover_pos.x, rect.top()), Pos2::new(hover_pos.x, rect.bottom())],
-            Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
-        );
-
-        let tc_text = format_timecode(hover_time);
-        response.clone().on_hover_text_at_pointer(tc_text);
+    // Hover Cursor & Timecode Preview Tooltip
+    if response.hovered() && !response.dragged() {
+        if let Some(pos) = response.hover_pos() {
+            match (start_x_opt, end_x_opt) {
+                (Some(sx), Some(ex)) => {
+                    let near_a = (pos.x - sx).abs() <= edge_thresh;
+                    let near_b = (pos.x - ex).abs() <= edge_thresh;
+                    if near_a {
+                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                        response.clone().on_hover_text_at_pointer(format!("Loop In (A): {} - Kéo để điều chỉnh mốc A", format_timecode(loop_start.unwrap())));
+                    } else if near_b {
+                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                        response.clone().on_hover_text_at_pointer(format!("Loop Out (B): {} - Kéo để điều chỉnh mốc B", format_timecode(loop_end.unwrap())));
+                    } else if pos.x > sx && pos.x < ex {
+                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grab);
+                        let seg_len = loop_end.unwrap() - loop_start.unwrap();
+                        response.clone().on_hover_text_at_pointer(format!("Vùng lặp A-B: {:.2}s - Kéo để di chuyển cả đoạn", seg_len));
+                    } else {
+                        let hover_ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+                        let hover_time = hover_ratio as f64 * duration;
+                        painter.line_segment(
+                            [Pos2::new(pos.x, rect.top()), Pos2::new(pos.x, rect.bottom())],
+                            Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
+                        );
+                        let tc_text = format!("Seek: {}", format_timecode(hover_time));
+                        response.clone().on_hover_text_at_pointer(tc_text);
+                    }
+                }
+                (Some(sx), None) => {
+                    if (pos.x - sx).abs() <= edge_thresh {
+                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                        response.clone().on_hover_text_at_pointer(format!("Loop In (A): {} - Kéo để điều chỉnh mốc A", format_timecode(loop_start.unwrap())));
+                    } else {
+                        let hover_ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+                        let hover_time = hover_ratio as f64 * duration;
+                        painter.line_segment(
+                            [Pos2::new(pos.x, rect.top()), Pos2::new(pos.x, rect.bottom())],
+                            Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
+                        );
+                        let tc_text = format!("Seek: {}", format_timecode(hover_time));
+                        response.clone().on_hover_text_at_pointer(tc_text);
+                    }
+                }
+                (None, Some(ex)) => {
+                    if (pos.x - ex).abs() <= edge_thresh {
+                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                        response.clone().on_hover_text_at_pointer(format!("Loop Out (B): {} - Kéo để điều chỉnh mốc B", format_timecode(loop_end.unwrap())));
+                    } else {
+                        let hover_ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+                        let hover_time = hover_ratio as f64 * duration;
+                        painter.line_segment(
+                            [Pos2::new(pos.x, rect.top()), Pos2::new(pos.x, rect.bottom())],
+                            Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
+                        );
+                        let tc_text = format!("Seek: {}", format_timecode(hover_time));
+                        response.clone().on_hover_text_at_pointer(tc_text);
+                    }
+                }
+                _ => {
+                    let hover_ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+                    let hover_time = hover_ratio as f64 * duration;
+                    painter.line_segment(
+                        [Pos2::new(pos.x, rect.top()), Pos2::new(pos.x, rect.bottom())],
+                        Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
+                    );
+                    let tc_text = format!("Seek: {}", format_timecode(hover_time));
+                    response.clone().on_hover_text_at_pointer(tc_text);
+                }
+            }
+        }
     }
 
-    seek_target
+    action
 }

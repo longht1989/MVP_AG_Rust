@@ -264,4 +264,43 @@ impl PlaybackCoordinator {
         }
         Ok(())
     }
+
+    pub fn clear_loop(&mut self) {
+        self.loop_start = None;
+        self.loop_end = None;
+    }
+
+    pub fn set_loop_range(&mut self, start: Option<f64>, end: Option<f64>) {
+        self.loop_start = start;
+        self.loop_end = end;
+    }
+
+    pub fn shift_loop_range(&mut self, delta_seconds: f64, max_duration: f64) {
+        if let (Some(start), Some(end)) = (self.loop_start, self.loop_end) {
+            let len = (end - start).max(0.05);
+            let dur = max_duration.max(len);
+            let max_start = (dur - len).max(0.0);
+            let new_start = (start + delta_seconds).clamp(0.0, max_start);
+            let new_end = (new_start + len).min(dur);
+            self.loop_start = Some(new_start);
+            self.loop_end = Some(new_end);
+        }
+    }
+
+    pub fn resize_loop_start(&mut self, new_start: f64) {
+        let max_val = match self.loop_end {
+            Some(end) => (end - 0.05).max(0.0),
+            None => f64::MAX,
+        };
+        self.loop_start = Some(new_start.clamp(0.0, max_val));
+    }
+
+    pub fn resize_loop_end(&mut self, new_end: f64, max_duration: f64) {
+        let min_val = match self.loop_start {
+            Some(start) => start + 0.05,
+            None => 0.0,
+        };
+        let dur = max_duration.max(min_val);
+        self.loop_end = Some(new_end.clamp(min_val, dur));
+    }
 }

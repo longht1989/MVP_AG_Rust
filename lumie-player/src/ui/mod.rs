@@ -20,9 +20,9 @@ pub use playlist_panel::{render_playlist_panel, PlaylistAction};
 pub use theme::*;
 pub use timecode_dialog::render_timecode_dialog;
 #[allow(unused_imports)]
-pub use timeline::{render_timeline, TimelineAction};
+pub use timeline::{render_timeline, TimelineAction, AbDragMode};
 #[allow(unused_imports)]
 pub use toolbar::{render_toolbar, ToolbarAction};
 #[allow(unused_imports)]
 pub use video_viewport::{render_video_viewport, ViewportAction};
-pub use waveform_widget::render_waveform;
+pub use waveform_widget::{render_waveform, WaveformAction};

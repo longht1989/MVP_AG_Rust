@@ -253,6 +253,9 @@ impl LumieApp {
             return;
         }
 
+        // Clear Mark A-B (loop in/out) whenever switching to a new video
+        self.coordinator.clear_loop();
+
         let item = MediaItem::new(path);
         self.state.file_a = Some(item.clone());
         let _ = self.player_a.load_file(path);
@@ -861,7 +864,7 @@ impl eframe::App for LumieApp {
         // Bottom Panel: Waveform + Timeline + Status Bar
         egui::TopBottomPanel::bottom("bottom_controls").show(ctx, |ui| {
             if self.state.is_waveform_visible {
-                if let Some(seek_to) = render_waveform(
+                let wf_action = render_waveform(
                     ui,
                     &self.state.waveform_data,
                     self.player_a.time_pos,
@@ -869,8 +872,20 @@ impl eframe::App for LumieApp {
                     self.coordinator.loop_start,
                     self.coordinator.loop_end,
                     55.0,
-                ) {
+                );
+                if let Some(seek_to) = wf_action.seek_to {
                     let _ = self.coordinator.seek(seek_to, true, &mut self.player_a, &mut self.player_b);
+                }
+                if let Some((new_start, new_end)) = wf_action.update_loop_range {
+                    self.coordinator.loop_start = new_start;
+                    self.coordinator.loop_end = new_end;
+                    if let (Some(s), Some(e)) = (new_start, new_end) {
+                        self.state.status_message = format!("Loop A-B: {:.3}s ➔ {:.3}s ({:.3}s)", s, e, e - s);
+                    } else if let Some(s) = new_start {
+                        self.state.status_message = format!("Loop In (A): {:.3}s", s);
+                    } else if let Some(e) = new_end {
+                        self.state.status_message = format!("Loop Out (B): {:.3}s", e);
+                    }
                 }
                 ui.separator();
             }
@@ -892,6 +907,17 @@ impl eframe::App for LumieApp {
 
             if let Some(seek_to) = timeline_action.seek_to {
                 let _ = self.coordinator.seek(seek_to, true, &mut self.player_a, &mut self.player_b);
+            }
+            if let Some((new_start, new_end)) = timeline_action.update_loop_range {
+                self.coordinator.loop_start = new_start;
+                self.coordinator.loop_end = new_end;
+                if let (Some(s), Some(e)) = (new_start, new_end) {
+                    self.state.status_message = format!("Loop A-B: {:.3}s ➔ {:.3}s ({:.3}s)", s, e, e - s);
+                } else if let Some(s) = new_start {
+                    self.state.status_message = format!("Loop In (A): {:.3}s", s);
+                } else if let Some(e) = new_end {
+                    self.state.status_message = format!("Loop Out (B): {:.3}s", e);
+                }
             }
             if timeline_action.toggle_play {
                 let _ = self.coordinator.toggle_play_pause(&mut self.player_a, &mut self.player_b);

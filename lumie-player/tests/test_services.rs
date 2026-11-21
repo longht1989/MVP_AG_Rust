@@ -255,3 +255,52 @@ fn test_folder_sync_toggle_logic() {
     assert_eq!(sync_enabled, true);
     assert_eq!(sync_enabled, true);
 }
+
+#[test]
+fn test_loop_mark_ab_shift_and_resize_logic() {
+    let mut coord = PlaybackCoordinator::new();
+    assert_eq!(coord.loop_start, None);
+    assert_eq!(coord.loop_end, None);
+
+    // Set A-B loop: 2.0s to 5.0s (length 3.0s) on a 10.0s video
+    coord.set_loop_range(Some(2.0), Some(5.0));
+    assert_eq!(coord.loop_start, Some(2.0));
+    assert_eq!(coord.loop_end, Some(5.0));
+
+    // Shift segment forward by 1.5s -> should become 3.5s to 6.5s
+    coord.shift_loop_range(1.5, 10.0);
+    assert_eq!(coord.loop_start, Some(3.5));
+    assert_eq!(coord.loop_end, Some(6.5));
+
+    // Shift segment backward by 10.0s -> should clamp at 0.0 with length preserved (0.0 to 3.0s)
+    coord.shift_loop_range(-10.0, 10.0);
+    assert_eq!(coord.loop_start, Some(0.0));
+    assert_eq!(coord.loop_end, Some(3.0));
+
+    // Shift segment far beyond duration -> should clamp at duration with length preserved (7.0 to 10.0s)
+    coord.shift_loop_range(20.0, 10.0);
+    assert_eq!(coord.loop_start, Some(7.0));
+    assert_eq!(coord.loop_end, Some(10.0));
+
+    // Resize Edge A (Loop In): change start to 8.0s
+    coord.resize_loop_start(8.0);
+    assert_eq!(coord.loop_start, Some(8.0));
+    assert_eq!(coord.loop_end, Some(10.0));
+
+    // Resize Edge A past Edge B -> clamped to loop_end - 0.05
+    coord.resize_loop_start(10.5);
+    assert_eq!(coord.loop_start, Some(9.95));
+
+    // Resize Edge B (Loop Out): change end to 10.0s
+    coord.resize_loop_end(10.0, 10.0);
+    assert_eq!(coord.loop_end, Some(10.0));
+
+    // Resize Edge B before Edge A -> clamped to loop_start + 0.05
+    coord.resize_loop_end(5.0, 10.0);
+    assert_eq!(coord.loop_end, Some(10.0)); // since loop_start is 9.95, min_val = 10.0
+
+    // Clear loop points
+    coord.clear_loop();
+    assert_eq!(coord.loop_start, None);
+    assert_eq!(coord.loop_end, None);
+}

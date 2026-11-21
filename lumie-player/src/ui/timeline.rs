@@ -12,6 +12,20 @@ pub struct TimelineAction {
     pub toggle_mute: bool,
     pub set_speed: Option<f64>,
     pub open_jump_dialog: bool,
+    pub update_loop_range: Option<(Option<f64>, Option<f64>)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AbDragMode {
+    None,
+    EdgeA,
+    EdgeB,
+    Segment {
+        initial_start: f64,
+        initial_end: f64,
+        start_pointer_x: f32,
+    },
+    Seek,
 }
 
 pub fn render_timeline(
@@ -37,6 +51,7 @@ pub fn render_timeline(
         toggle_mute: false,
         set_speed: None,
         open_jump_dialog: false,
+        update_loop_range: None,
     };
 
     ui.vertical(|ui| {
@@ -48,11 +63,120 @@ pub fn render_timeline(
         let (rect, response) = ui.allocate_exact_size(desired_size, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
 
-        // Click / Drag seeking anywhere along the full length
-        if response.clicked() || response.dragged() {
+        let drag_id = ui.id().with("timeline_ab_drag_mode");
+        let edge_thresh: f32 = 8.0;
+
+        let (start_x_opt, end_x_opt) = if duration > 0.0 {
+            (
+                loop_start.map(|s| rect.left() + ((s / duration).clamp(0.0, 1.0) as f32 * rect.width())),
+                loop_end.map(|e| rect.left() + ((e / duration).clamp(0.0, 1.0) as f32 * rect.width())),
+            )
+        } else {
+            (None, None)
+        };
+
+        // 1. Detect drag start
+        if response.drag_started() {
             if let Some(pos) = response.interact_pointer_pos() {
-                let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
-                action.seek_to = Some(ratio * total_dur);
+                let mode = match (start_x_opt, end_x_opt) {
+                    (Some(sx), Some(ex)) => {
+                        let near_a = (pos.x - sx).abs() <= edge_thresh;
+                        let near_b = (pos.x - ex).abs() <= edge_thresh;
+                        if near_a && near_b {
+                            if pos.x < (sx + ex) / 2.0 {
+                                AbDragMode::EdgeA
+                            } else {
+                                AbDragMode::EdgeB
+                            }
+                        } else if near_a {
+                            AbDragMode::EdgeA
+                        } else if near_b {
+                            AbDragMode::EdgeB
+                        } else if pos.x > sx && pos.x < ex {
+                            AbDragMode::Segment {
+                                initial_start: loop_start.unwrap(),
+                                initial_end: loop_end.unwrap(),
+                                start_pointer_x: pos.x,
+                            }
+                        } else {
+                            AbDragMode::Seek
+                        }
+                    }
+                    (Some(sx), None) => {
+                        if (pos.x - sx).abs() <= edge_thresh {
+                            AbDragMode::EdgeA
+                        } else {
+                            AbDragMode::Seek
+                        }
+                    }
+                    (None, Some(ex)) => {
+                        if (pos.x - ex).abs() <= edge_thresh {
+                            AbDragMode::EdgeB
+                        } else {
+                            AbDragMode::Seek
+                        }
+                    }
+                    _ => AbDragMode::Seek,
+                };
+                ui.data_mut(|d| d.insert_temp(drag_id, mode));
+            }
+        }
+
+        // 2. Handle active dragging
+        if response.dragged() {
+            let mode = ui.data_mut(|d| d.get_temp::<AbDragMode>(drag_id)).unwrap_or(AbDragMode::Seek);
+            if let Some(pos) = response.interact_pointer_pos() {
+                match mode {
+                    AbDragMode::EdgeA => {
+                        let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                        let mut new_s = ratio * total_dur;
+                        if let Some(e) = loop_end {
+                            new_s = new_s.min((e - 0.05).max(0.0));
+                        }
+                        action.update_loop_range = Some((Some(new_s), loop_end));
+                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                    }
+                    AbDragMode::EdgeB => {
+                        let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                        let mut new_e = ratio * total_dur;
+                        if let Some(s) = loop_start {
+                            new_e = new_e.max((s + 0.05).min(total_dur));
+                        }
+                        action.update_loop_range = Some((loop_start, Some(new_e)));
+                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                    }
+                    AbDragMode::Segment { initial_start, initial_end, start_pointer_x } => {
+                        let delta_x = pos.x - start_pointer_x;
+                        let delta_t = (delta_x / rect.width()) as f64 * total_dur;
+                        let seg_len = (initial_end - initial_start).max(0.05);
+                        let max_start = (total_dur - seg_len).max(0.0);
+                        let new_s = (initial_start + delta_t).clamp(0.0, max_start);
+                        let new_e = (new_s + seg_len).min(total_dur);
+                        action.update_loop_range = Some((Some(new_s), Some(new_e)));
+                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grabbing);
+                    }
+                    AbDragMode::Seek | AbDragMode::None => {
+                        let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                        action.seek_to = Some(ratio * total_dur);
+                    }
+                }
+            }
+        }
+
+        // 3. Clear drag state on stop
+        if response.drag_stopped() {
+            ui.data_mut(|d| d.remove::<AbDragMode>(drag_id));
+        }
+
+        // 4. Handle clicks
+        if response.clicked() {
+            if let Some(pos) = response.interact_pointer_pos() {
+                let near_a = start_x_opt.map_or(false, |sx| (pos.x - sx).abs() <= edge_thresh);
+                let near_b = end_x_opt.map_or(false, |ex| (pos.x - ex).abs() <= edge_thresh);
+                if !near_a && !near_b {
+                    let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                    action.seek_to = Some(ratio * total_dur);
+                }
             }
         }
 
@@ -188,15 +312,72 @@ pub fn render_timeline(
             MONOKAI_CYAN,
         );
 
-        // Hover Timecode Preview Tooltip
-        if let Some(hover_pos) = response.hover_pos() {
-            let hover_ratio = ((hover_pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
-            let hover_time = hover_ratio * total_dur;
-            painter.line_segment(
-                [Pos2::new(hover_pos.x, track_y - 2.0), Pos2::new(hover_pos.x, track_y + track_h + 2.0)],
-                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
-            );
-            response.clone().on_hover_text_at_pointer(format!("Seek: {}", format_timecode(hover_time)));
+        // Hover Cursor & Timecode Preview Tooltip
+        if response.hovered() && !response.dragged() {
+            if let Some(pos) = response.hover_pos() {
+                match (start_x_opt, end_x_opt) {
+                    (Some(sx), Some(ex)) => {
+                        let near_a = (pos.x - sx).abs() <= edge_thresh;
+                        let near_b = (pos.x - ex).abs() <= edge_thresh;
+                        if near_a {
+                            ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                            response.clone().on_hover_text_at_pointer(format!("Loop In (A): {} - Kéo để điều chỉnh mốc A", format_timecode(loop_start.unwrap())));
+                        } else if near_b {
+                            ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                            response.clone().on_hover_text_at_pointer(format!("Loop Out (B): {} - Kéo để điều chỉnh mốc B", format_timecode(loop_end.unwrap())));
+                        } else if pos.x > sx && pos.x < ex {
+                            ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grab);
+                            let seg_len = loop_end.unwrap() - loop_start.unwrap();
+                            response.clone().on_hover_text_at_pointer(format!("Vùng lặp A-B: {:.2}s - Kéo để di chuyển cả đoạn", seg_len));
+                        } else {
+                            let hover_ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                            let hover_time = hover_ratio * total_dur;
+                            painter.line_segment(
+                                [Pos2::new(pos.x, track_y - 2.0), Pos2::new(pos.x, track_y + track_h + 2.0)],
+                                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
+                            );
+                            response.clone().on_hover_text_at_pointer(format!("Seek: {}", format_timecode(hover_time)));
+                        }
+                    }
+                    (Some(sx), None) => {
+                        if (pos.x - sx).abs() <= edge_thresh {
+                            ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                            response.clone().on_hover_text_at_pointer(format!("Loop In (A): {} - Kéo để điều chỉnh mốc A", format_timecode(loop_start.unwrap())));
+                        } else {
+                            let hover_ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                            let hover_time = hover_ratio * total_dur;
+                            painter.line_segment(
+                                [Pos2::new(pos.x, track_y - 2.0), Pos2::new(pos.x, track_y + track_h + 2.0)],
+                                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
+                            );
+                            response.clone().on_hover_text_at_pointer(format!("Seek: {}", format_timecode(hover_time)));
+                        }
+                    }
+                    (None, Some(ex)) => {
+                        if (pos.x - ex).abs() <= edge_thresh {
+                            ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                            response.clone().on_hover_text_at_pointer(format!("Loop Out (B): {} - Kéo để điều chỉnh mốc B", format_timecode(loop_end.unwrap())));
+                        } else {
+                            let hover_ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                            let hover_time = hover_ratio * total_dur;
+                            painter.line_segment(
+                                [Pos2::new(pos.x, track_y - 2.0), Pos2::new(pos.x, track_y + track_h + 2.0)],
+                                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
+                            );
+                            response.clone().on_hover_text_at_pointer(format!("Seek: {}", format_timecode(hover_time)));
+                        }
+                    }
+                    _ => {
+                        let hover_ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                        let hover_time = hover_ratio * total_dur;
+                        painter.line_segment(
+                            [Pos2::new(pos.x, track_y - 2.0), Pos2::new(pos.x, track_y + track_h + 2.0)],
+                            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
+                        );
+                        response.clone().on_hover_text_at_pointer(format!("Seek: {}", format_timecode(hover_time)));
+                    }
+                }
+            }
         }
 
         ui.add_space(2.0);
