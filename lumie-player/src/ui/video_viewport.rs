@@ -67,12 +67,19 @@ pub fn render_video_viewport(
         }
     }
 
-    // Drag to pan when zoomed
-    if response.dragged() && (zoom_factor - 1.0).abs() > 0.05 {
-        let drag_delta = response.drag_delta();
-        let pan_x = (drag_delta.x / rect.width()) as f64 * 2.0;
-        let pan_y = (drag_delta.y / rect.height()) as f64 * 2.0;
-        action.pan_delta = Some((pan_x, -pan_y));
+    // Drag to pan when zoomed (Hand tool / Photoshop navigation)
+    let is_zoomed = (zoom_factor - 1.0).abs() > 0.05;
+    if is_zoomed {
+        if response.dragged() {
+            let drag_delta = response.drag_delta();
+            let pan_x = (drag_delta.x / rect.width()) as f64 * 2.0;
+            let pan_y = (drag_delta.y / rect.height()) as f64 * 2.0;
+            // Inverted axes so dragging mouse in a direction moves the image in that direction (Hand tool)
+            action.pan_delta = Some((-pan_x, pan_y));
+            ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grabbing);
+        } else if response.hovered() {
+            ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grab);
+        }
     }
 
     if file_a.is_none() && file_b.is_none() {

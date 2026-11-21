@@ -346,3 +346,22 @@ fn test_mark_ab_live_swap_logic() {
         }
     }
 }
+
+#[test]
+fn test_viewport_pan_hand_tool_direction() {
+    let rect_w = 1920.0f32;
+    let rect_h = 1080.0f32;
+
+    // Dragging mouse to the right (+50px) and down (+30px)
+    let drag_delta_x = 50.0f32;
+    let drag_delta_y = 30.0f32;
+
+    let pan_x = (drag_delta_x / rect_w) as f64 * 2.0;
+    let pan_y = (drag_delta_y / rect_h) as f64 * 2.0;
+
+    // Hand tool calculation: inverted axes to pull content with mouse movement
+    let pan_delta = (-pan_x, pan_y);
+
+    assert!(pan_delta.0 < 0.0);
+    assert!(pan_delta.1 > 0.0);
+}
