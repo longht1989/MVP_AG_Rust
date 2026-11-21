@@ -18,7 +18,8 @@ pub enum AsyncEvent {
     MetadataLoadedA(MediaMetadata),
     MetadataLoadedB(MediaMetadata),
     WaveformLoaded(Vec<f32>),
-    PlaylistItemMetadataLoaded { index: usize, metadata: MediaMetadata },
+    PlaylistItemMetadataLoaded { path: String, metadata: MediaMetadata },
+    WatchedFolderSync { added: Vec<std::path::PathBuf>, removed: Vec<std::path::PathBuf> },
 }
 
 fn is_supported_video(path: &std::path::Path) -> bool {
@@ -76,6 +77,7 @@ pub struct LumieApp {
     async_tx: Sender<AsyncEvent>,
     async_rx: Receiver<AsyncEvent>,
     video_host: Option<VideoHost>,
+    last_folder_sync_check: std::time::Instant,
 }
 
 impl LumieApp {
@@ -134,11 +136,12 @@ impl LumieApp {
             async_tx,
             async_rx,
             video_host: None,
+            last_folder_sync_check: std::time::Instant::now(),
         };
 
         // Probe metadata for restored playlist items
-        for (idx, item) in app.state.playlist.iter().enumerate() {
-            app.probe_playlist_item(idx, &item.file_path);
+        for item in &app.state.playlist {
+            app.probe_playlist_item(&item.file_path);
         }
 
         let mut screenshot_path = None;
@@ -169,15 +172,74 @@ impl LumieApp {
         app
     }
 
-    pub fn probe_playlist_item(&self, index: usize, path: &str) {
+    pub fn probe_playlist_item(&self, path: &str) {
         let ffmpeg = self.ffmpeg_svc.clone();
         let tx = self.async_tx.clone();
         let path_buf = std::path::PathBuf::from(path);
+        let path_str = path.to_string();
         self.tokio_rt.spawn(async move {
             if let Ok(meta) = ffmpeg.get_metadata(path_buf).await {
-                let _ = tx.send(AsyncEvent::PlaylistItemMetadataLoaded { index, metadata: meta });
+                let _ = tx.send(AsyncEvent::PlaylistItemMetadataLoaded { path: path_str, metadata: meta });
             }
         });
+    }
+
+    pub fn import_folder(&mut self, folder: &std::path::Path) {
+        if !folder.is_dir() {
+            return;
+        }
+
+        let mut entries: Vec<(std::path::PathBuf, std::time::SystemTime)> = Vec::new();
+        if let Ok(read_dir) = std::fs::read_dir(folder) {
+            for entry in read_dir.flatten() {
+                let path = entry.path();
+                if path.is_file() && is_supported_video(&path) {
+                    let mod_time = entry
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                    entries.push((path, mod_time));
+                }
+            }
+        }
+
+        // Mặc định sắp xếp theo thời gian sửa đổi mới nhất (newest first)
+        entries.sort_by(|a, b| b.1.cmp(&a.1));
+
+        let folder_name = folder
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("Folder")
+            .to_string();
+        let total_count = entries.len();
+
+        self.state.watched_folder = Some(folder.to_path_buf());
+
+        // Thêm vào playlist (nếu chưa có)
+        let mut added_count = 0;
+        for (path, _) in &entries {
+            let path_str = path.to_string_lossy().to_string();
+            if !self.state.playlist.iter().any(|item| item.file_path == path_str) {
+                self.state.playlist.push(MediaItem::new(&path_str));
+                self.probe_playlist_item(&path_str);
+                added_count += 1;
+            }
+        }
+
+        self.save_playlist_to_settings();
+
+        // Nếu chưa nạp video nào, tự động nạp file đầu tiên (mới nhất) làm Video A
+        if self.state.file_a.is_none() {
+            if let Some((first_path, _)) = entries.first() {
+                let path_str = first_path.to_string_lossy().to_string();
+                self.load_video_a(&path_str);
+            }
+        }
+
+        self.state.status_message = format!(
+            "📁 Đã nhập thư mục: {} (Tìm thấy {} video, +{} mới, tự động đồng bộ)",
+            folder_name, total_count, added_count
+        );
     }
 
     pub fn load_video_a(&mut self, path: &str) {
@@ -192,8 +254,7 @@ impl LumieApp {
 
         if !self.state.playlist.iter().any(|p| p.file_path.eq_ignore_ascii_case(path)) {
             self.state.playlist.push(item);
-            let idx = self.state.playlist.len() - 1;
-            self.probe_playlist_item(idx, path);
+            self.probe_playlist_item(path);
             self.save_playlist_to_settings();
         }
 
@@ -223,8 +284,7 @@ impl LumieApp {
 
         if !self.state.playlist.iter().any(|p| p.file_path.eq_ignore_ascii_case(path)) {
             self.state.playlist.push(item);
-            let idx = self.state.playlist.len() - 1;
-            self.probe_playlist_item(idx, path);
+            self.probe_playlist_item(path);
             self.save_playlist_to_settings();
         }
 
@@ -395,6 +455,16 @@ impl LumieApp {
             return;
         }
 
+        // If a folder is dropped, import it into the playlist with auto-sync
+        for f in &dropped {
+            if let Some(p) = &f.path {
+                if p.is_dir() {
+                    self.import_folder(p);
+                    return;
+                }
+            }
+        }
+
         let mut video_paths = Vec::new();
         for f in dropped {
             if let Some(p) = f.path {
@@ -418,8 +488,7 @@ impl LumieApp {
             for path in video_paths {
                 if !self.state.playlist.iter().any(|item| item.file_path == path) {
                     self.state.playlist.push(MediaItem::new(&path));
-                    let idx = self.state.playlist.len() - 1;
-                    self.probe_playlist_item(idx, &path);
+                    self.probe_playlist_item(&path);
                 }
             }
             self.save_playlist_to_settings();
@@ -435,8 +504,7 @@ impl LumieApp {
                 for path in &video_paths[1..] {
                     if !self.state.playlist.iter().any(|item| &item.file_path == path) {
                         self.state.playlist.push(MediaItem::new(path));
-                        let idx = self.state.playlist.len() - 1;
-                        self.probe_playlist_item(idx, path);
+                        self.probe_playlist_item(path);
                     }
                 }
                 self.save_playlist_to_settings();
@@ -447,8 +515,7 @@ impl LumieApp {
                 for path in &video_paths[1..] {
                     if !self.state.playlist.iter().any(|item| &item.file_path == path) {
                         self.state.playlist.push(MediaItem::new(path));
-                        let idx = self.state.playlist.len() - 1;
-                        self.probe_playlist_item(idx, path);
+                        self.probe_playlist_item(path);
                     }
                 }
                 self.save_playlist_to_settings();
@@ -510,8 +577,8 @@ impl eframe::App for LumieApp {
                 AsyncEvent::WaveformLoaded(peaks) => {
                     self.state.waveform_data = peaks;
                 }
-                AsyncEvent::PlaylistItemMetadataLoaded { index, metadata } => {
-                    if let Some(item) = self.state.playlist.get_mut(index) {
+                AsyncEvent::PlaylistItemMetadataLoaded { path, metadata } => {
+                    if let Some(item) = self.state.playlist.iter_mut().find(|i| i.file_path == path) {
                         item.duration_seconds = metadata.duration_seconds;
                         item.resolution = metadata.resolution();
                         item.fps_text = metadata.fps_text();
@@ -519,6 +586,111 @@ impl eframe::App for LumieApp {
                         item.metadata = Some(metadata);
                     }
                 }
+                AsyncEvent::WatchedFolderSync { added, removed } => {
+                    let mut changed = false;
+
+                    // Remove deleted files from playlist
+                    for r_path in &removed {
+                        let r_str = r_path.to_string_lossy().to_string();
+                        let before_len = self.state.playlist.len();
+                        self.state.playlist.retain(|item| item.file_path != r_str);
+                        if self.state.playlist.len() != before_len {
+                            changed = true;
+                        }
+
+                        // When currently playing file is removed from disk: keep mpv buffer, remove from playlist, and inform status
+                        let playing_a = self.state.file_a.as_ref().map_or(false, |f| f.file_path == r_str);
+                        let playing_b = self.state.file_b.as_ref().map_or(false, |f| f.file_path == r_str);
+                        if playing_a || playing_b {
+                            let fname = r_path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+                            self.state.status_message = format!(
+                                "⚠️ File '{}' đã bị xóa khỏi đĩa (vẫn giữ buffer phát tiếp)",
+                                fname
+                            );
+                        }
+                    }
+
+                    // Insert newly added files at the top (newest first)
+                    for a_path in added.iter().rev() {
+                        let a_str = a_path.to_string_lossy().to_string();
+                        if !self.state.playlist.iter().any(|item| item.file_path == a_str) {
+                            self.state.playlist.insert(0, MediaItem::new(&a_str));
+                            self.probe_playlist_item(&a_str);
+                            changed = true;
+                        }
+                    }
+
+                    if changed {
+                        self.save_playlist_to_settings();
+                        if !added.is_empty() {
+                            self.state.status_message = format!(
+                                "🔄 Thư mục cập nhật: +{} file mới{}",
+                                added.len(),
+                                if !removed.is_empty() { format!(", -{} đã xóa", removed.len()) } else { "".to_string() }
+                            );
+                        } else if !removed.is_empty() {
+                            self.state.status_message = format!("🔄 Thư mục cập nhật: -{} file đã xóa khỏi đĩa", removed.len());
+                        }
+                    }
+                }
+            }
+        }
+
+        // Periodic check for watched folder changes (every 1 second)
+        if self.last_folder_sync_check.elapsed() >= std::time::Duration::from_millis(1000) {
+            self.last_folder_sync_check = std::time::Instant::now();
+            if let Some(watched_dir) = self.state.watched_folder.clone() {
+                let current_playlist_paths: Vec<std::path::PathBuf> = self
+                    .state
+                    .playlist
+                    .iter()
+                    .map(|p| std::path::PathBuf::from(&p.file_path))
+                    .collect();
+                let tx = self.async_tx.clone();
+
+                self.tokio_rt.spawn(async move {
+                    if !watched_dir.is_dir() {
+                        return;
+                    }
+
+                    // 1. Scan level-1 video files in watched folder
+                    let mut dir_files: Vec<(std::path::PathBuf, std::time::SystemTime)> = Vec::new();
+                    if let Ok(read_dir) = std::fs::read_dir(&watched_dir) {
+                        for entry in read_dir.flatten() {
+                            let path = entry.path();
+                            if path.is_file() && is_supported_video(&path) {
+                                let mod_time = entry
+                                    .metadata()
+                                    .and_then(|m| m.modified())
+                                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                                dir_files.push((path, mod_time));
+                            }
+                        }
+                    }
+
+                    // Sort newest first
+                    dir_files.sort_by(|a, b| b.1.cmp(&a.1));
+
+                    // 2. Identify new files
+                    let mut added = Vec::new();
+                    for (path, _) in &dir_files {
+                        if !current_playlist_paths.iter().any(|p| p == path) {
+                            added.push(path.clone());
+                        }
+                    }
+
+                    // 3. Identify removed files that belong to watched_dir
+                    let mut removed = Vec::new();
+                    for p in &current_playlist_paths {
+                        if p.parent() == Some(watched_dir.as_path()) && !p.exists() {
+                            removed.push(p.clone());
+                        }
+                    }
+
+                    if !added.is_empty() || !removed.is_empty() {
+                        let _ = tx.send(AsyncEvent::WatchedFolderSync { added, removed });
+                    }
+                });
             }
         }
 
@@ -697,15 +869,28 @@ impl eframe::App for LumieApp {
         // Right Panel: Playlist
         if self.state.is_playlist_visible {
             egui::SidePanel::right("playlist_panel")
-                .min_width(220.0)
-                .default_width(260.0)
+                .min_width(260.0)
+                .default_width(290.0)
                 .show(ctx, |ui| {
                     let playlist_action = render_playlist_panel(
                         ui,
                         &self.state.playlist,
                         &mut self.state.selected_playlist_index,
+                        self.state.watched_folder.as_deref(),
                     );
 
+                    if playlist_action.add_folder {
+                        if let Some(folder) = rfd::FileDialog::new()
+                            .set_title("Chọn thư mục video (Tự động đồng bộ)")
+                            .pick_folder()
+                        {
+                            self.import_folder(&folder);
+                        }
+                    }
+                    if playlist_action.clear_watched_folder {
+                        self.state.watched_folder = None;
+                        self.state.status_message = "Đã dừng tự động đồng bộ thư mục".to_string();
+                    }
                     if playlist_action.add_files {
                         if let Some(paths) = rfd::FileDialog::new()
                             .set_title("Add Videos to Playlist")
@@ -716,8 +901,7 @@ impl eframe::App for LumieApp {
                                 let path_str = p.to_string_lossy().to_string();
                                 if !self.state.playlist.iter().any(|item| item.file_path == path_str) {
                                     self.state.playlist.push(MediaItem::new(&path_str));
-                                    let idx = self.state.playlist.len() - 1;
-                                    self.probe_playlist_item(idx, &path_str);
+                                    self.probe_playlist_item(&path_str);
                                 }
                             }
                             self.save_playlist_to_settings();

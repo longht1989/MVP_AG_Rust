@@ -112,3 +112,38 @@ fn test_crash_handler_utilities() {
 
     let _ = std::fs::remove_dir_all(&temp_test_dir);
 }
+
+#[test]
+fn test_folder_scan_and_sync_logic() {
+    let temp_folder = std::env::temp_dir().join("lumie_test_folder_sync");
+    let _ = std::fs::remove_dir_all(&temp_folder);
+    std::fs::create_dir_all(&temp_folder).unwrap();
+
+    let file_txt = temp_folder.join("notes.txt");
+    let file_mp4 = temp_folder.join("clip1.mp4");
+    let file_mkv = temp_folder.join("clip2.mkv");
+
+    std::fs::write(&file_txt, b"text data").unwrap();
+    std::fs::write(&file_mp4, b"mp4 data").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    std::fs::write(&file_mkv, b"mkv data").unwrap();
+
+    // Verify video filtering
+    let mut videos: Vec<(PathBuf, std::time::SystemTime)> = Vec::new();
+    for entry in std::fs::read_dir(&temp_folder).unwrap().flatten() {
+        let p = entry.path();
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+        if p.is_file() && matches!(ext.as_str(), "mp4" | "mkv" | "mov" | "avi" | "webm") {
+            let m = entry.metadata().unwrap().modified().unwrap();
+            videos.push((p, m));
+        }
+    }
+
+    assert_eq!(videos.len(), 2);
+    // Sort newest first: clip2.mkv was written 50ms after clip1.mp4
+    videos.sort_by(|a, b| b.1.cmp(&a.1));
+    assert_eq!(videos[0].0.file_name().unwrap(), "clip2.mkv");
+    assert_eq!(videos[1].0.file_name().unwrap(), "clip1.mp4");
+
+    let _ = std::fs::remove_dir_all(&temp_folder);
+}

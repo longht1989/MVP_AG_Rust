@@ -78,3 +78,10 @@ Theo bản lộ trình 4 Phase trong [migration_plan_rust.md](file:///d:/LONGHT/
 - [x] Kích hoạt `WM_SETICON` và DWM Immersive Dark Mode trên cửa sổ gốc Windows.
 - [x] Khóa cứng chế độ Studio Dark (`#121214` / `#18181C`) vĩnh viễn, ngăn ngừa tự động đổi màu theo theme của Windows.
 - [x] Biên dịch bản release hoàn thiện, cập nhật `dist/windows/LumiePlayer.exe` và kiểm chứng icon bằng Windows Shell API.
+- [x] Tạo bộ icon đa độ phân giải cao cấp `app.ico` (7 layer kích thước: 16, 24, 32, 48, 64, 128, 256 px) và `favicon.png` (256x256), nhúng vào Windows PE resource qua `winres`, đảm bảo file `LumiePlayer.exe` luôn có icon sắc nét ở mọi chế độ xem trong Windows Explorer (Large, Medium, Small, Extra Large).
+- [x] Loại bỏ thanh timeline progress bar màu trắng built-in OSD của `mpv` hiển thị đè lên video mỗi khi người dùng tua hoặc seek timeline (`osd-bar = "no"`, `osd-on-seek = "no"`, `osc = "no"`, `osd-level = "0"`).
+- [x] Bổ sung tính năng Import Folder vào Playlist: quét toàn bộ video hợp lệ cấp 1, tự động sắp xếp theo thời gian sửa đổi mới nhất (Modification Time: newest first).
+- [x] Triển khai Folder Watcher thời gian thực (background tokio task định kỳ 1s): tự động phát hiện file mới thêm (chèn lên đầu playlist) và file bị xóa (gỡ khỏi playlist) trong thư mục đang theo dõi.
+- [x] Đảm bảo an toàn khi phát: nếu file đang phát bị xóa khỏi đĩa, ứng dụng giữ nguyên bộ đệm (buffer) của `mpv` phát tiếp không gián đoạn, chỉ gỡ file khỏi Playlist và cập nhật thông báo trạng thái.
+- [x] Nâng cấp UI Playlist Panel với layout 2 tầng thoáng đãng, bổ sung nút `+ Folder`, nhãn trạng thái `📁 [Tên Folder] ● Sync` và hỗ trợ kéo thả cả thư mục vào ứng dụng.
+- [x] Chạy toàn bộ test suites (`test_services`, `test_render`, `timecode`, `folder_sync`) đạt 100% PASS, biên dịch bản Release hoàn thiện và cập nhật `dist/windows/LumiePlayer.exe`.

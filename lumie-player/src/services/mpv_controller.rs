@@ -31,6 +31,10 @@ impl MpvController {
             set_str_property(handle, "keep-open", "always")?;
             set_str_property(handle, "hwdec", "auto-safe")?;
             set_str_property(handle, "vo", "null")?;
+            set_str_property(handle, "osd-bar", "no")?;
+            set_str_property(handle, "osd-on-seek", "no")?;
+            set_str_property(handle, "osc", "no")?;
+            set_str_property(handle, "osd-level", "0")?;
 
             let err = mpv_initialize(handle);
             if err < 0 {
@@ -230,6 +234,10 @@ impl MpvController {
         self.set_str_property("gpu-api", "d3d11")?;
         self.set_str_property("gpu-context", "d3d11")?;
         self.set_str_property("d3d11-flip", "no")?;
+        self.set_str_property("osd-bar", "no")?;
+        self.set_str_property("osd-on-seek", "no")?;
+        self.set_str_property("osc", "no")?;
+        self.set_str_property("osd-level", "0")?;
         self.set_int_property("wid", hwnd as i64)?;
         Ok(())
     }

@@ -10,6 +10,7 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", libs_dir.display());
     println!("cargo:rustc-link-lib=mpv");
     println!("cargo:rerun-if-changed=libs/mpv.lib");
+    println!("cargo:rerun-if-changed=assets/app.ico");
 
     // Copy runtime DLLs and tools to the target output directory
     let profile = env::var("PROFILE").unwrap_or_else(|_| "debug".to_string());
@@ -45,6 +46,9 @@ fn main() {
     {
         let mut res = winres::WindowsResource::new();
         res.set_icon("assets/app.ico");
+        res.set("ProductName", "LumiePlayer");
+        res.set("FileDescription", "LumiePlayer - Video Inspection & Comparison");
+        res.set("LegalCopyright", "Copyright (c) 2026 LumiePlayer (Internal Use Only)");
         if let Err(e) = res.compile() {
             eprintln!("cargo:warning=Failed to compile windows resource: {}", e);
         }
