@@ -479,12 +479,36 @@ impl LumieApp {
                 };
             }
             actions::SET_LOOP_A => {
-                self.coordinator.loop_start = Some(self.player_a.time_pos);
-                self.state.status_message = format!("Loop In set at {:.3}s", self.player_a.time_pos);
+                let pos = self.player_a.time_pos;
+                if let Some(end) = self.coordinator.loop_end {
+                    if pos > end {
+                        self.coordinator.loop_start = Some(end);
+                        self.coordinator.loop_end = Some(pos);
+                        self.state.status_message = format!("Loop A-B: {:.3}s ➔ {:.3}s (Đã tự động đảo vị trí A ➔ B)", end, pos);
+                    } else {
+                        self.coordinator.loop_start = Some(pos);
+                        self.state.status_message = format!("Loop In (A) set at {:.3}s", pos);
+                    }
+                } else {
+                    self.coordinator.loop_start = Some(pos);
+                    self.state.status_message = format!("Loop In (A) set at {:.3}s", pos);
+                }
             }
             actions::SET_LOOP_B => {
-                self.coordinator.loop_end = Some(self.player_a.time_pos);
-                self.state.status_message = format!("Loop Out set at {:.3}s", self.player_a.time_pos);
+                let pos = self.player_a.time_pos;
+                if let Some(start) = self.coordinator.loop_start {
+                    if pos < start {
+                        self.coordinator.loop_start = Some(pos);
+                        self.coordinator.loop_end = Some(start);
+                        self.state.status_message = format!("Loop A-B: {:.3}s ➔ {:.3}s (Đã tự động đảo vị trí A ➔ B)", pos, start);
+                    } else {
+                        self.coordinator.loop_end = Some(pos);
+                        self.state.status_message = format!("Loop Out (B) set at {:.3}s", pos);
+                    }
+                } else {
+                    self.coordinator.loop_end = Some(pos);
+                    self.state.status_message = format!("Loop Out (B) set at {:.3}s", pos);
+                }
             }
             actions::CLEAR_LOOP => {
                 self.coordinator.loop_start = None;

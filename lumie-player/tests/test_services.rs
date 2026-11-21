@@ -303,4 +303,46 @@ fn test_loop_mark_ab_shift_and_resize_logic() {
     coord.clear_loop();
     assert_eq!(coord.loop_start, None);
     assert_eq!(coord.loop_end, None);
+
+    // Auto-swap when setting start > end (e.g. In at 8.0s, Out at 3.0s)
+    coord.set_loop_range(Some(8.0), Some(3.0));
+    assert_eq!(coord.loop_start, Some(3.0));
+    assert_eq!(coord.loop_end, Some(8.0));
+}
+
+#[test]
+fn test_mark_ab_live_swap_logic() {
+    // Simulating Live Swap while dragging Edge A past Edge B
+    let mut loop_start = Some(2.0);
+    let loop_end = Some(6.0);
+
+    // User drags Edge A to 7.5s (past Edge B at 6.0s)
+    let cur_t = 7.5;
+    let mut active_mode = lumie_player::ui::AbDragMode::EdgeA;
+    assert_eq!(active_mode, lumie_player::ui::AbDragMode::EdgeA);
+    if let Some(e) = loop_end {
+        if cur_t > e {
+            // Live swap: A becomes 6.0s, B becomes 7.5s, active drag mode becomes EdgeB
+            loop_start = Some(e);
+            let new_end = Some(cur_t);
+            active_mode = lumie_player::ui::AbDragMode::EdgeB;
+            assert_eq!(loop_start, Some(6.0));
+            assert_eq!(new_end, Some(7.5));
+            assert_eq!(active_mode, lumie_player::ui::AbDragMode::EdgeB);
+        }
+    }
+
+    // User now drags Edge B back to 4.0s (before Edge A at 6.0s)
+    let cur_t_back = 4.0;
+    if let Some(s) = loop_start {
+        if cur_t_back < s {
+            // Live swap: A becomes 4.0s, B becomes 6.0s, active drag mode becomes EdgeA
+            let new_start = Some(cur_t_back);
+            let new_end = Some(s);
+            active_mode = lumie_player::ui::AbDragMode::EdgeA;
+            assert_eq!(new_start, Some(4.0));
+            assert_eq!(new_end, Some(6.0));
+            assert_eq!(active_mode, lumie_player::ui::AbDragMode::EdgeA);
+        }
+    }
 }

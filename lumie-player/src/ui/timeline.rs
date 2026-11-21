@@ -64,7 +64,6 @@ pub fn render_timeline(
         let painter = ui.painter_at(rect);
 
         let drag_id = ui.id().with("timeline_ab_drag_mode");
-        let edge_thresh: f32 = 8.0;
 
         let (start_x_opt, end_x_opt) = if duration > 0.0 {
             (
@@ -75,13 +74,21 @@ pub fn render_timeline(
             (None, None)
         };
 
-        // 1. Detect drag start
+        let is_near_a = |px: f32, sx: f32| -> bool {
+            (px - sx).abs() <= 14.0 || (px >= sx - 13.0 && px <= sx + 8.0)
+        };
+        let is_near_b = |px: f32, ex: f32| -> bool {
+            (px - ex).abs() <= 14.0 || (px >= ex - 8.0 && px <= ex + 13.0)
+        };
+
+        // 1. Detect drag start using press_origin (the exact coordinates where mouse was pressed)
         if response.drag_started() {
-            if let Some(pos) = response.interact_pointer_pos() {
+            let origin_pos = ui.input(|i| i.pointer.press_origin()).or_else(|| response.interact_pointer_pos());
+            if let Some(pos) = origin_pos {
                 let mode = match (start_x_opt, end_x_opt) {
                     (Some(sx), Some(ex)) => {
-                        let near_a = (pos.x - sx).abs() <= edge_thresh;
-                        let near_b = (pos.x - ex).abs() <= edge_thresh;
+                        let near_a = is_near_a(pos.x, sx);
+                        let near_b = is_near_b(pos.x, ex);
                         if near_a && near_b {
                             if pos.x < (sx + ex) / 2.0 {
                                 AbDragMode::EdgeA
@@ -103,14 +110,14 @@ pub fn render_timeline(
                         }
                     }
                     (Some(sx), None) => {
-                        if (pos.x - sx).abs() <= edge_thresh {
+                        if is_near_a(pos.x, sx) {
                             AbDragMode::EdgeA
                         } else {
                             AbDragMode::Seek
                         }
                     }
                     (None, Some(ex)) => {
-                        if (pos.x - ex).abs() <= edge_thresh {
+                        if is_near_b(pos.x, ex) {
                             AbDragMode::EdgeB
                         } else {
                             AbDragMode::Seek
@@ -122,27 +129,41 @@ pub fn render_timeline(
             }
         }
 
-        // 2. Handle active dragging
+        // 2. Handle active dragging with Live Swap
         if response.dragged() {
             let mode = ui.data_mut(|d| d.get_temp::<AbDragMode>(drag_id)).unwrap_or(AbDragMode::Seek);
             if let Some(pos) = response.interact_pointer_pos() {
                 match mode {
                     AbDragMode::EdgeA => {
                         let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
-                        let mut new_s = ratio * total_dur;
+                        let cur_t = ratio * total_dur;
                         if let Some(e) = loop_end {
-                            new_s = new_s.min((e - 0.05).max(0.0));
+                            if cur_t > e {
+                                // Live Swap: dragged A past B, so swap roles!
+                                action.update_loop_range = Some((Some(e), Some(cur_t)));
+                                ui.data_mut(|d| d.insert_temp(drag_id, AbDragMode::EdgeB));
+                            } else {
+                                action.update_loop_range = Some((Some(cur_t), Some(e)));
+                            }
+                        } else {
+                            action.update_loop_range = Some((Some(cur_t), None));
                         }
-                        action.update_loop_range = Some((Some(new_s), loop_end));
                         ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
                     }
                     AbDragMode::EdgeB => {
                         let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
-                        let mut new_e = ratio * total_dur;
+                        let cur_t = ratio * total_dur;
                         if let Some(s) = loop_start {
-                            new_e = new_e.max((s + 0.05).min(total_dur));
+                            if cur_t < s {
+                                // Live Swap: dragged B before A, so swap roles!
+                                action.update_loop_range = Some((Some(cur_t), Some(s)));
+                                ui.data_mut(|d| d.insert_temp(drag_id, AbDragMode::EdgeA));
+                            } else {
+                                action.update_loop_range = Some((Some(s), Some(cur_t)));
+                            }
+                        } else {
+                            action.update_loop_range = Some((None, Some(cur_t)));
                         }
-                        action.update_loop_range = Some((loop_start, Some(new_e)));
                         ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
                     }
                     AbDragMode::Segment { initial_start, initial_end, start_pointer_x } => {
@@ -170,9 +191,10 @@ pub fn render_timeline(
 
         // 4. Handle clicks
         if response.clicked() {
-            if let Some(pos) = response.interact_pointer_pos() {
-                let near_a = start_x_opt.map_or(false, |sx| (pos.x - sx).abs() <= edge_thresh);
-                let near_b = end_x_opt.map_or(false, |ex| (pos.x - ex).abs() <= edge_thresh);
+            let origin_pos = ui.input(|i| i.pointer.press_origin()).or_else(|| response.interact_pointer_pos());
+            if let Some(pos) = origin_pos {
+                let near_a = start_x_opt.map_or(false, |sx| is_near_a(pos.x, sx));
+                let near_b = end_x_opt.map_or(false, |ex| is_near_b(pos.x, ex));
                 if !near_a && !near_b {
                     let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
                     action.seek_to = Some(ratio * total_dur);
@@ -317,8 +339,8 @@ pub fn render_timeline(
             if let Some(pos) = response.hover_pos() {
                 match (start_x_opt, end_x_opt) {
                     (Some(sx), Some(ex)) => {
-                        let near_a = (pos.x - sx).abs() <= edge_thresh;
-                        let near_b = (pos.x - ex).abs() <= edge_thresh;
+                        let near_a = is_near_a(pos.x, sx);
+                        let near_b = is_near_b(pos.x, ex);
                         if near_a {
                             ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
                             response.clone().on_hover_text_at_pointer(format!("Loop In (A): {} - Kéo để điều chỉnh mốc A", format_timecode(loop_start.unwrap())));
@@ -340,7 +362,7 @@ pub fn render_timeline(
                         }
                     }
                     (Some(sx), None) => {
-                        if (pos.x - sx).abs() <= edge_thresh {
+                        if is_near_a(pos.x, sx) {
                             ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
                             response.clone().on_hover_text_at_pointer(format!("Loop In (A): {} - Kéo để điều chỉnh mốc A", format_timecode(loop_start.unwrap())));
                         } else {
@@ -354,7 +376,7 @@ pub fn render_timeline(
                         }
                     }
                     (None, Some(ex)) => {
-                        if (pos.x - ex).abs() <= edge_thresh {
+                        if is_near_b(pos.x, ex) {
                             ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
                             response.clone().on_hover_text_at_pointer(format!("Loop Out (B): {} - Kéo để điều chỉnh mốc B", format_timecode(loop_end.unwrap())));
                         } else {

@@ -92,7 +92,13 @@ impl PlaybackCoordinator {
     }
 
     pub fn toggle_play_pause(&self, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
-        if player_a.is_paused {
+        let has_loop_ab = self.loop_start.is_some() && self.loop_end.is_some() && self.loop_end.unwrap() > self.loop_start.unwrap();
+        let lower = if has_loop_ab { self.loop_start.unwrap() } else { 0.0 };
+        let upper = if has_loop_ab { self.loop_end.unwrap() } else { player_a.duration };
+        let threshold = if has_loop_ab { 0.05 } else { (1.0 / if player_a.fps > 0.0 { player_a.fps } else { 30.0 }).max(0.08) };
+        let is_at_end = player_a.is_ended || (upper > lower && player_a.time_pos >= upper - threshold);
+
+        if is_at_end || player_a.is_paused {
             self.play(player_a, player_b)
         } else {
             self.pause(player_a, player_b)
@@ -271,6 +277,13 @@ impl PlaybackCoordinator {
     }
 
     pub fn set_loop_range(&mut self, start: Option<f64>, end: Option<f64>) {
+        if let (Some(s), Some(e)) = (start, end) {
+            if s > e {
+                self.loop_start = Some(e);
+                self.loop_end = Some(s);
+                return;
+            }
+        }
         self.loop_start = start;
         self.loop_end = end;
     }
