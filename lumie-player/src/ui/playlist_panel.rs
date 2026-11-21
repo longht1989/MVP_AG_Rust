@@ -5,13 +5,12 @@ use crate::ui::theme::*;
 pub struct PlaylistAction {
     pub add_files: bool,
     pub add_folder: bool,
+    pub toggle_sync: bool,
     pub clear_watched_folder: bool,
     pub clear_playlist: bool,
     pub remove_index: Option<usize>,
     pub play_index_as_a: Option<usize>,
     pub play_index_as_b: Option<usize>,
-    pub save_playlist: bool,
-    pub load_playlist: bool,
 }
 
 pub fn render_playlist_panel(
@@ -19,18 +18,18 @@ pub fn render_playlist_panel(
     playlist: &[MediaItem],
     selected_index: &mut Option<usize>,
     watched_folder: Option<&std::path::Path>,
+    sync_enabled: bool,
     scroll_to_selected: bool,
 ) -> PlaylistAction {
     let mut action = PlaylistAction {
         add_files: false,
         add_folder: false,
+        toggle_sync: false,
         clear_watched_folder: false,
         clear_playlist: false,
         remove_index: None,
         play_index_as_a: None,
         play_index_as_b: None,
-        save_playlist: false,
-        load_playlist: false,
     };
 
     ui.vertical(|ui| {
@@ -52,8 +51,23 @@ pub fn render_playlist_panel(
             if let Some(folder) = watched_folder {
                 let folder_name = folder.file_name().and_then(|n| n.to_str()).unwrap_or("Folder");
                 ui.label(RichText::new(format!("📁 {}", folder_name)).color(MONOKAI_CYAN).size(11.0));
-                ui.label(RichText::new("● Sync").color(MONOKAI_GREEN).size(10.0));
-                if ui.small_button("×").on_hover_text("Stop folder auto-sync").clicked() {
+
+                let (sync_label, sync_color) = if sync_enabled {
+                    ("Sync: ON", MONOKAI_GREEN)
+                } else {
+                    ("Sync: OFF", MONOKAI_YELLOW)
+                };
+                let sync_tooltip = if sync_enabled {
+                    "Auto-sync is ON. Click to pause syncing"
+                } else {
+                    "Auto-sync is OFF (Paused). Click to resume syncing"
+                };
+
+                if ui.small_button(RichText::new(sync_label).color(sync_color).strong()).on_hover_text(sync_tooltip).clicked() {
+                    action.toggle_sync = true;
+                }
+
+                if ui.small_button("×").on_hover_text("Stop and remove folder watcher").clicked() {
                     action.clear_watched_folder = true;
                 }
             } else {
@@ -63,12 +77,6 @@ pub fn render_playlist_panel(
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button("Clear").on_hover_text("Clear all items").clicked() {
                     action.clear_playlist = true;
-                }
-                if ui.small_button("Save").on_hover_text("Save playlist to JSON").clicked() {
-                    action.save_playlist = true;
-                }
-                if ui.small_button("Load").on_hover_text("Load playlist from JSON").clicked() {
-                    action.load_playlist = true;
                 }
             });
         });
@@ -86,16 +94,33 @@ pub fn render_playlist_panel(
 
             for (idx, item) in playlist.iter().enumerate() {
                 let is_selected = *selected_index == Some(idx);
+                let dur_text = item.duration_text();
 
                 ui.horizontal(|ui| {
-                    let text = format!("{}. {}", idx + 1, item.file_name);
-                    let label = if is_selected {
-                        RichText::new(text).strong().color(MONOKAI_CYAN)
+                    let trailing_w = if dur_text.is_empty() { 26.0 } else { 72.0 };
+                    let avail_w = (ui.available_width() - trailing_w).max(40.0);
+
+                    // Truncate long filename flexibly to never overlap trailing duration & remove button
+                    let prefix = format!("{}. ", idx + 1);
+                    let full_name = &item.file_name;
+                    let char_limit = ((avail_w - 10.0) / 7.2).max(6.0) as usize;
+                    let display_text = if prefix.chars().count() + full_name.chars().count() > char_limit {
+                        let name_take = char_limit.saturating_sub(prefix.chars().count() + 3);
+                        let truncated: String = full_name.chars().take(name_take).collect();
+                        format!("{}{}{}...", prefix, truncated, if truncated.ends_with(' ') { "" } else { "" })
                     } else {
-                        RichText::new(text).color(MONOKAI_FG)
+                        format!("{}{}", prefix, full_name)
                     };
 
-                    let res = ui.selectable_label(is_selected, label);
+                    let label = if is_selected {
+                        RichText::new(&display_text).strong().color(MONOKAI_CYAN)
+                    } else {
+                        RichText::new(&display_text).color(MONOKAI_FG)
+                    };
+
+                    let res = ui.add_sized([avail_w, 20.0], egui::SelectableLabel::new(is_selected, label))
+                        .on_hover_text(format!("{}\n{}", full_name, item.file_path));
+
                     if is_selected && scroll_to_selected {
                         res.scroll_to_me(Some(egui::Align::Center));
                     }
@@ -124,13 +149,13 @@ pub fn render_playlist_panel(
                         }
                     });
 
+                    // Right trailing elements (duration and remove button)
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("×").on_hover_text("Remove item").clicked() {
                             action.remove_index = Some(idx);
                         }
-                        let dur_text = item.duration_text();
                         if !dur_text.is_empty() {
-                            ui.label(RichText::new(dur_text).color(MONOKAI_MUTED).size(11.0));
+                            ui.label(RichText::new(&dur_text).color(MONOKAI_MUTED).size(11.0));
                         }
                     });
                 });

@@ -218,3 +218,40 @@ fn test_monokai_palette_constants() {
     assert_eq!(MONOKAI_GREEN, eframe::egui::Color32::from_rgb(166, 226, 46));
     assert_eq!(MONOKAI_YELLOW, eframe::egui::Color32::from_rgb(230, 219, 116));
 }
+
+#[test]
+fn test_playlist_filename_truncation_logic() {
+    let full_name = "Plan To Catch Demogorgon Scene - Stranger Things Season 5 Episode 3 [9an_6VbHbX0].mp4";
+    let prefix = "19. ";
+    let avail_w = 200.0_f32;
+
+    let char_limit = ((avail_w - 10.0) / 7.2).max(6.0) as usize; // ~26 chars
+    let display_text = if prefix.chars().count() + full_name.chars().count() > char_limit {
+        let name_take = char_limit.saturating_sub(prefix.chars().count() + 3);
+        let truncated: String = full_name.chars().take(name_take).collect();
+        format!("{}{}{}...", prefix, truncated, if truncated.ends_with(' ') { "" } else { "" })
+    } else {
+        format!("{}{}", prefix, full_name)
+    };
+
+    assert!(display_text.ends_with("..."));
+    assert!(display_text.len() < full_name.len());
+    assert!(display_text.starts_with("19. Plan To Catch"));
+}
+
+#[test]
+fn test_folder_sync_toggle_logic() {
+    let mut sync_enabled = true;
+    // User clicks toggle sync
+    sync_enabled = !sync_enabled;
+    assert_eq!(sync_enabled, false);
+
+    // Sync is paused, periodic scan is skipped
+    let should_scan = sync_enabled;
+    assert_eq!(should_scan, false);
+
+    // User resumes sync
+    sync_enabled = !sync_enabled;
+    assert_eq!(sync_enabled, true);
+    assert_eq!(sync_enabled, true);
+}

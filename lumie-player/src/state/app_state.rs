@@ -24,6 +24,7 @@ pub struct AppState {
     pub playlist: Vec<MediaItem>,
     pub selected_playlist_index: Option<usize>,
     pub watched_folder: Option<std::path::PathBuf>,
+    pub folder_sync_enabled: bool,
     pub scroll_to_selected: bool,
 
     pub waveform_data: Vec<f32>,
@@ -60,6 +61,7 @@ impl Default for AppState {
             playlist: Vec::new(),
             selected_playlist_index: None,
             watched_folder: None,
+            folder_sync_enabled: true,
             scroll_to_selected: false,
             waveform_data: Vec::new(),
             status_message: "Ready".to_string(),

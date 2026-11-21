@@ -27,16 +27,19 @@ pub fn setup_monokai_theme(ctx: &egui::Context) {
     visuals.window_corner_radius = egui::CornerRadius::same(6);
 
     visuals.widgets.inactive.bg_fill = MONOKAI_HIGHLIGHT;
+    visuals.widgets.inactive.weak_bg_fill = MONOKAI_HIGHLIGHT;
     visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_FG);
     visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_BORDER);
     visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(4);
 
     visuals.widgets.hovered.bg_fill = Color32::from_rgb(78, 77, 64);
+    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(78, 77, 64);
     visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_FG);
     visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_CYAN);
     visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(4);
 
     visuals.widgets.active.bg_fill = MONOKAI_CYAN;
+    visuals.widgets.active.weak_bg_fill = MONOKAI_CYAN;
     visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_BG);
     visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_CYAN);
     visuals.widgets.active.corner_radius = egui::CornerRadius::same(4);

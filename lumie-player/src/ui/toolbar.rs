@@ -47,52 +47,63 @@ pub fn render_toolbar(
         ui.separator();
 
         // Open Video A
-        if ui.button("📁 Open Video A").on_hover_text("Open Main Video A [Ctrl+O]").clicked() {
+        if ui.button(RichText::new("Open Video A").color(MONOKAI_FG)).on_hover_text("Open Main Video A [Ctrl+O]").clicked() {
             action.open_file_a = true;
         }
 
         // Open Video B
-        if ui.button("📁 Open Video B").on_hover_text("Open Compare Video B [Ctrl+Shift+O]").clicked() {
+        if ui.button(RichText::new("Open Video B").color(MONOKAI_FG)).on_hover_text("Open Compare Video B [Ctrl+Shift+O]").clicked() {
             action.open_file_b = true;
         }
 
         ui.separator();
 
         // Compare Mode Toggle
-        let compare_text = if is_compare_mode { "Compare: ON" } else { "Compare: OFF" };
-        let compare_btn = if is_compare_mode {
-            RichText::new(compare_text).strong().color(MONOKAI_YELLOW)
+        let (compare_text, compare_color) = if is_compare_mode {
+            ("Compare: ON", MONOKAI_YELLOW)
         } else {
-            RichText::new(compare_text).color(MONOKAI_FG)
+            ("Compare: OFF", MONOKAI_FG)
         };
-        if ui.button(compare_btn).clicked() {
+        if ui.button(RichText::new(compare_text).strong().color(compare_color)).clicked() {
             action.toggle_compare = true;
         }
 
         // Compare Layout options
         if is_compare_mode {
             let sbs_active = compare_layout == CompareLayout::SideBySide;
-            if ui.selectable_label(sbs_active, "Side by Side").clicked() {
+            let sbs_color = if sbs_active { MONOKAI_CYAN } else { MONOKAI_MUTED };
+            if ui.button(RichText::new("Side by Side").strong().color(sbs_color)).clicked() {
                 action.set_compare_layout = Some(CompareLayout::SideBySide);
             }
 
             let split_active = compare_layout == CompareLayout::SplitWipe;
-            if ui.selectable_label(split_active, "Split / Wipe").clicked() {
+            let split_color = if split_active { MONOKAI_CYAN } else { MONOKAI_MUTED };
+            if ui.button(RichText::new("Split / Wipe").strong().color(split_color)).clicked() {
                 action.set_compare_layout = Some(CompareLayout::SplitWipe);
             }
         }
 
         ui.separator();
 
-        // View toggles
-        if ui.selectable_label(is_waveform_visible, "Waveform")
+        // View toggles: Waveform & Playlist
+        let (wave_text, wave_color) = if is_waveform_visible {
+            ("Waveform: ON", MONOKAI_CYAN)
+        } else {
+            ("Waveform: OFF", MONOKAI_MUTED)
+        };
+        if ui.button(RichText::new(wave_text).strong().color(wave_color))
             .on_hover_text("Toggle Audio Waveform [W]")
             .clicked()
         {
             action.toggle_waveform = true;
         }
 
-        if ui.selectable_label(is_playlist_visible, "Playlist")
+        let (pl_text, pl_color) = if is_playlist_visible {
+            ("Playlist: ON", MONOKAI_CYAN)
+        } else {
+            ("Playlist: OFF", MONOKAI_MUTED)
+        };
+        if ui.button(RichText::new(pl_text).strong().color(pl_color))
             .on_hover_text("Toggle Playlist Panel [P]")
             .clicked()
         {
@@ -110,27 +121,46 @@ pub fn render_toolbar(
         };
         ui.label(RichText::new(format!("Zoom: {}%", zoom_pct)).strong().color(zoom_color));
         if zoom_pct != 100 {
-            if ui.small_button("Reset 100%").on_hover_text("Reset Zoom to 100% (Fit Window)").clicked() {
+            if ui.button(RichText::new("Reset 100%").color(MONOKAI_CYAN))
+                .on_hover_text("Reset Zoom to 100% (Fit Window)")
+                .clicked()
+            {
                 action.reset_zoom = true;
             }
         }
 
+        // Right side tools: Fullscreen, About, Hotkeys, Metadata
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let fs_text = if is_fullscreen { "🗗 Exit Fullscreen" } else { "⛶ Fullscreen" };
-            let fs_color = if is_fullscreen { MONOKAI_GREEN } else { MONOKAI_FG };
-            if ui.button(RichText::new(fs_text).color(fs_color)).on_hover_text("Toggle Fullscreen [F11 / F / Esc]").clicked() {
+            let (fs_text, fs_color) = if is_fullscreen {
+                ("Exit Fullscreen", MONOKAI_GREEN)
+            } else {
+                ("Fullscreen", MONOKAI_FG)
+            };
+            if ui.button(RichText::new(fs_text).color(fs_color).strong())
+                .on_hover_text("Toggle Fullscreen [F11 / F / Esc]")
+                .clicked()
+            {
                 action.toggle_fullscreen = true;
             }
 
-            if ui.button("About").on_hover_text("About LumiePlayer & Open-Source Licenses").clicked() {
+            if ui.button(RichText::new("About").color(MONOKAI_FG))
+                .on_hover_text("About LumiePlayer & Open-Source Licenses")
+                .clicked()
+            {
                 action.open_about = true;
             }
 
-            if ui.button("Hotkeys").on_hover_text("Configure Keyboard Shortcuts").clicked() {
+            if ui.button(RichText::new("Hotkeys").color(MONOKAI_FG))
+                .on_hover_text("Configure Keyboard Shortcuts")
+                .clicked()
+            {
                 action.open_hotkey_settings = true;
             }
 
-            if ui.button("Metadata").on_hover_text("View Video & Audio Metadata [I]").clicked() {
+            if ui.button(RichText::new("Metadata").color(MONOKAI_FG))
+                .on_hover_text("View Video & Audio Metadata [I]")
+                .clicked()
+            {
                 action.open_metadata = true;
             }
         });

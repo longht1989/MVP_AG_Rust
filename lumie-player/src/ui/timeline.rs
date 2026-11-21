@@ -153,15 +153,15 @@ pub fn render_timeline(
         ui.horizontal(|ui| {
             // Play / Pause (Monochrome NLE glyphs)
             let play_glyph = if is_playing { "⏸" } else { "▶" };
-            if ui.button(RichText::new(play_glyph).size(15.0).strong()).clicked() {
+            if ui.button(RichText::new(play_glyph).size(14.0).strong().color(MONOKAI_FG)).clicked() {
                 action.toggle_play = true;
             }
 
             // Frame backward / forward
-            if ui.button(RichText::new("⏮ 1F").size(11.5)).on_hover_text("Step 1 Frame Backward [←]").clicked() {
+            if ui.button(RichText::new("⏮ 1F").size(11.5).color(MONOKAI_FG)).on_hover_text("Step 1 Frame Backward [←]").clicked() {
                 action.step_backward = true;
             }
-            if ui.button(RichText::new("1F ⏭").size(11.5)).on_hover_text("Step 1 Frame Forward [→]").clicked() {
+            if ui.button(RichText::new("1F ⏭").size(11.5).color(MONOKAI_FG)).on_hover_text("Step 1 Frame Forward [→]").clicked() {
                 action.step_forward = true;
             }
 
@@ -181,7 +181,7 @@ pub fn render_timeline(
                 format!("{} / {}", format_timecode(position), format_timecode(duration))
             };
 
-            if ui.button(RichText::new(display_text).monospace().strong())
+            if ui.button(RichText::new(display_text).monospace().strong().color(MONOKAI_FG))
                 .on_hover_text("Click to Jump to Timecode / Frame [Ctrl+G]")
                 .clicked()
             {
@@ -193,7 +193,11 @@ pub fn render_timeline(
                 LoopMode::Once => "Once",
                 LoopMode::Loop => "Loop",
             };
-            if ui.button(RichText::new(loop_label).size(11.5))
+            let loop_color = match loop_mode {
+                LoopMode::Once => MONOKAI_FG,
+                LoopMode::Loop => MONOKAI_GREEN,
+            };
+            if ui.button(RichText::new(loop_label).strong().color(loop_color).size(11.5))
                 .on_hover_text("Toggle Loop Mode [Ctrl+L]")
                 .clicked()
             {
@@ -214,9 +218,9 @@ pub fn render_timeline(
                     let rich = if is_active {
                         RichText::new(text).strong().color(MONOKAI_CYAN)
                     } else {
-                        RichText::new(text)
+                        RichText::new(text).color(MONOKAI_FG)
                     };
-                    if ui.selectable_label(is_active, rich).clicked() {
+                    if ui.button(rich).clicked() {
                         action.set_speed = Some(spd);
                     }
                 }

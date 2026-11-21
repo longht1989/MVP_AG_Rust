@@ -156,10 +156,18 @@ impl LumieApp {
         }
         app.state.screenshot_path = screenshot_path;
         if let Some(f_a) = file_args.get(0) {
-            app.load_video_a(f_a);
+            let p = std::path::Path::new(f_a);
+            if p.is_dir() {
+                app.import_folder(p);
+            } else {
+                app.load_video_a(f_a);
+            }
         }
         if let Some(f_b) = file_args.get(1) {
-            app.load_video_b(f_b);
+            let p = std::path::Path::new(f_b);
+            if !p.is_dir() {
+                app.load_video_b(f_b);
+            }
         }
 
         app
@@ -207,6 +215,7 @@ impl LumieApp {
         let total_count = entries.len();
 
         self.state.watched_folder = Some(folder.to_path_buf());
+        self.state.folder_sync_enabled = true;
 
         // Thêm vào playlist (nếu chưa có)
         let mut added_count = 0;
@@ -695,7 +704,7 @@ impl eframe::App for LumieApp {
         }
 
         // Periodic check for watched folder changes (every 1 second)
-        if self.last_folder_sync_check.elapsed() >= std::time::Duration::from_millis(1000) {
+        if self.state.folder_sync_enabled && self.last_folder_sync_check.elapsed() >= std::time::Duration::from_millis(1000) {
             self.last_folder_sync_check = std::time::Instant::now();
             if let Some(watched_dir) = self.state.watched_folder.clone() {
                 let current_playlist_paths: Vec<std::path::PathBuf> = self
@@ -910,7 +919,7 @@ impl eframe::App for LumieApp {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(&self.state.status_message).color(MONOKAI_FG).weak().size(11.0));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button(&self.state.time_display_format).on_hover_text("Switch Timecode / Frame display").clicked() {
+                    if ui.button(egui::RichText::new(&self.state.time_display_format).color(MONOKAI_FG)).on_hover_text("Switch Timecode / Frame display").clicked() {
                         self.state.time_display_format = if self.state.time_display_format == "Timecode" {
                             "Frames".to_string()
                         } else {
@@ -936,10 +945,20 @@ impl eframe::App for LumieApp {
                         &self.state.playlist,
                         &mut self.state.selected_playlist_index,
                         self.state.watched_folder.as_deref(),
+                        self.state.folder_sync_enabled,
                         self.state.scroll_to_selected,
                     );
                     self.state.scroll_to_selected = false;
 
+                    if playlist_action.toggle_sync {
+                        self.state.folder_sync_enabled = !self.state.folder_sync_enabled;
+                        let status = if self.state.folder_sync_enabled {
+                            "Đã bật tự động đồng bộ thư mục".to_string()
+                        } else {
+                            "Đã tạm dừng tự động đồng bộ thư mục".to_string()
+                        };
+                        self.state.status_message = status;
+                    }
                     if playlist_action.add_folder {
                         if let Some(folder) = rfd::FileDialog::new()
                             .set_title("Chọn thư mục video (Tự động đồng bộ)")
