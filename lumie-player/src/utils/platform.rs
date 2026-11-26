@@ -514,9 +514,9 @@ fn to_wide_z(s: &str) -> Vec<u16> {
 }
 
 #[cfg(windows)]
-unsafe fn set_hkcu_sz_value(subkey: &str, value_name: Option<&str>, data: &str) -> Result<(), u32> {
+unsafe fn set_hkcu_value(subkey: &str, value_name: Option<&str>, reg_type: u32, data_ptr: *const u8, byte_len: u32) -> Result<(), u32> {
     use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, REG_SZ,
+        RegCloseKey, RegCreateKeyW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
     };
 
     let subkey_w = to_wide_z(subkey);
@@ -528,27 +528,44 @@ unsafe fn set_hkcu_sz_value(subkey: &str, value_name: Option<&str>, data: &str) 
 
     let val_w = value_name.map(to_wide_z);
     let val_ptr = val_w.as_ref().map_or(ptr::null(), |v| v.as_ptr());
-    let data_w = to_wide_z(data);
-    let byte_len = (data_w.len() * std::mem::size_of::<u16>()) as u32;
 
-    let set_status = unsafe {
-        RegSetValueExW(
-            hkey,
-            val_ptr,
-            0,
-            REG_SZ,
-            data_w.as_ptr() as *const u8,
-            byte_len,
-        )
-    };
-    unsafe {
-        RegCloseKey(hkey);
-    }
+    let set_status = unsafe { RegSetValueExW(hkey, val_ptr, 0, reg_type, data_ptr, byte_len) };
+    unsafe { RegCloseKey(hkey); }
 
     if set_status != 0 {
         Err(set_status)
     } else {
         Ok(())
+    }
+}
+
+#[cfg(windows)]
+unsafe fn set_hkcu_sz_value(subkey: &str, value_name: Option<&str>, data: &str) -> Result<(), u32> {
+    use windows_sys::Win32::System::Registry::REG_SZ;
+    let data_w = to_wide_z(data);
+    let byte_len = (data_w.len() * std::mem::size_of::<u16>()) as u32;
+    unsafe { set_hkcu_value(subkey, value_name, REG_SZ, data_w.as_ptr() as *const u8, byte_len) }
+}
+
+#[cfg(windows)]
+unsafe fn set_hkcu_none_value(subkey: &str, value_name: &str) -> Result<(), u32> {
+    use windows_sys::Win32::System::Registry::REG_NONE;
+    unsafe { set_hkcu_value(subkey, Some(value_name), REG_NONE, ptr::null(), 0) }
+}
+
+#[cfg(windows)]
+unsafe fn delete_hkcu_value(subkey: &str, value_name: &str) {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE,
+    };
+    let subkey_w = to_wide_z(subkey);
+    let mut hkey: HKEY = ptr::null_mut();
+    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey_w.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) } == 0 {
+        let val_w = to_wide_z(value_name);
+        unsafe {
+            let _ = RegDeleteValueW(hkey, val_w.as_ptr());
+            RegCloseKey(hkey);
+        }
     }
 }
 
@@ -594,44 +611,91 @@ unsafe fn read_hkcu_default_sz(subkey: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf))
 }
 
+pub const LUMIE_PROG_ID: &str = "LumiePlayer.Video";
+
 #[cfg(windows)]
 pub fn get_open_with_status() -> OpenWithStatus {
     let (exe_path, exe_name) = current_exe_info();
     let expected_cmd = build_open_with_command(&exe_path);
-    let cmd_key = format!("Software\\Classes\\Applications\\{}\\shell\\open\\command", exe_name);
-    let reg_cmd = unsafe { read_hkcu_default_sz(&cmd_key) };
+    let app_cmd_key = format!("Software\\Classes\\Applications\\{}\\shell\\open\\command", exe_name);
+    let prog_cmd_key = format!("Software\\Classes\\{}\\shell\\open\\command", LUMIE_PROG_ID);
+    let reg_app_cmd = unsafe { read_hkcu_default_sz(&app_cmd_key) };
+    let reg_prog_cmd = unsafe { read_hkcu_default_sz(&prog_cmd_key) };
+
+    let matches_app = reg_app_cmd.as_deref().map_or(false, |c| c.eq_ignore_ascii_case(&expected_cmd));
+    let matches_prog = reg_prog_cmd.as_deref().map_or(false, |c| c.eq_ignore_ascii_case(&expected_cmd));
+
     OpenWithStatus {
-        is_registered: reg_cmd.is_some(),
-        matches_current_exe: reg_cmd.as_deref().map_or(false, |c| c.eq_ignore_ascii_case(&expected_cmd)),
+        is_registered: reg_app_cmd.is_some() || reg_prog_cmd.is_some(),
+        matches_current_exe: matches_app && matches_prog,
         exe_path_display: exe_path.display().to_string(),
     }
 }
 
-/// Registers LumiePlayer in per-user HKCU Windows "Open with" menu (no Administrator privileges required).
+/// Registers LumiePlayer in per-user HKCU Windows "Open with" menu via ProgID, OpenWithProgids,
+/// RegisteredApplications Capabilities, and Applications\<exe> (no Administrator privileges required).
 #[cfg(windows)]
 pub fn register_open_with() -> Result<String, String> {
     use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
 
     let (exe_path, exe_name) = current_exe_info();
     let app_root = format!("Software\\Classes\\Applications\\{}", exe_name);
+    let prog_root = format!("Software\\Classes\\{}", LUMIE_PROG_ID);
+    let cap_root = "Software\\LumiePlayer\\Capabilities";
     let cmd = build_open_with_command(&exe_path);
     let icon_val = format!("\"{}\",0", exe_path.display());
 
     unsafe {
+        // 1. Register ProgID (required by Windows 10/11 OpenWithProgids enumeration)
+        set_hkcu_sz_value(&prog_root, None, "LumiePlayer Video File")
+            .map_err(|e| format!("Registry error ({}) tại {}", e, prog_root))?;
+        set_hkcu_sz_value(&prog_root, Some("FriendlyTypeName"), "LumiePlayer Video File")
+            .map_err(|e| format!("Registry error ({}) tại FriendlyTypeName", e))?;
+        set_hkcu_sz_value(&format!("{}\\DefaultIcon", prog_root), None, &icon_val)
+            .map_err(|e| format!("Registry error ({}) tại ProgID DefaultIcon", e))?;
+        set_hkcu_sz_value(&format!("{}\\shell", prog_root), None, "open")
+            .map_err(|e| format!("Registry error ({}) tại ProgID shell", e))?;
+        set_hkcu_sz_value(&format!("{}\\shell\\open", prog_root), None, "Open with LumiePlayer")
+            .map_err(|e| format!("Registry error ({}) tại ProgID shell\\open", e))?;
+        set_hkcu_sz_value(&format!("{}\\shell\\open", prog_root), Some("FriendlyAppName"), "LumiePlayer")
+            .map_err(|e| format!("Registry error ({}) tại ProgID FriendlyAppName", e))?;
+        set_hkcu_sz_value(&format!("{}\\shell\\open", prog_root), Some("Icon"), &icon_val)
+            .map_err(|e| format!("Registry error ({}) tại ProgID shell Icon", e))?;
+        set_hkcu_sz_value(&format!("{}\\shell\\open\\command", prog_root), None, &cmd)
+            .map_err(|e| format!("Registry error ({}) tại ProgID command", e))?;
+
+        // 2. Register Default Programs Capabilities + HKCU RegisteredApplications
+        set_hkcu_sz_value(cap_root, Some("ApplicationName"), "LumiePlayer")
+            .map_err(|e| format!("Registry error ({}) tại Capabilities", e))?;
+        set_hkcu_sz_value(cap_root, Some("ApplicationDescription"), "LumiePlayer - Video Inspection & Comparison")
+            .map_err(|e| format!("Registry error ({}) tại ApplicationDescription", e))?;
+        set_hkcu_sz_value("Software\\RegisteredApplications", Some("LumiePlayer"), cap_root)
+            .map_err(|e| format!("Registry error ({}) tại RegisteredApplications", e))?;
+
+        // 3. Register Applications\<exe>
         set_hkcu_sz_value(&app_root, Some("FriendlyAppName"), "LumiePlayer")
             .map_err(|e| format!("Registry error ({}) tại {}", e, app_root))?;
+        set_hkcu_sz_value(&app_root, Some("ApplicationCompany"), "LumiePlayer")
+            .map_err(|e| format!("Registry error ({}) tại ApplicationCompany", e))?;
         set_hkcu_sz_value(&format!("{}\\DefaultIcon", app_root), None, &icon_val)
             .map_err(|e| format!("Registry error ({}) tại DefaultIcon", e))?;
         set_hkcu_sz_value(&format!("{}\\shell\\open", app_root), None, "Open with LumiePlayer")
             .map_err(|e| format!("Registry error ({}) tại shell\\open", e))?;
         set_hkcu_sz_value(&format!("{}\\shell\\open", app_root), Some("FriendlyAppName"), "LumiePlayer")
             .map_err(|e| format!("Registry error ({}) tại FriendlyAppName", e))?;
+        set_hkcu_sz_value(&format!("{}\\shell\\open", app_root), Some("Icon"), &icon_val)
+            .map_err(|e| format!("Registry error ({}) tại Icon", e))?;
         set_hkcu_sz_value(&format!("{}\\shell\\open\\command", app_root), None, &cmd)
             .map_err(|e| format!("Registry error ({}) tại command", e))?;
 
+        // 4. Bind every video extension via OpenWithProgids (REG_NONE), FileAssociations, SupportedTypes, and OpenWithList
         let supported_key = format!("{}\\SupportedTypes", app_root);
+        let file_assoc_key = format!("{}\\FileAssociations", cap_root);
         for ext in VIDEO_EXTENSIONS {
             let _ = set_hkcu_sz_value(&supported_key, Some(ext), "");
+            let _ = set_hkcu_sz_value(&file_assoc_key, Some(ext), LUMIE_PROG_ID);
+            let owp_key = format!("Software\\Classes\\{}\\OpenWithProgids", ext);
+            let _ = set_hkcu_none_value(&owp_key, LUMIE_PROG_ID);
             let owl_key = format!("Software\\Classes\\{}\\OpenWithList\\{}", ext, exe_name);
             let _ = set_hkcu_sz_value(&owl_key, None, "");
         }
@@ -650,10 +714,17 @@ pub fn unregister_open_with() -> Result<String, String> {
 
     let (_exe_path, exe_name) = current_exe_info();
     let app_root = format!("Software\\Classes\\Applications\\{}", exe_name);
+    let prog_root = format!("Software\\Classes\\{}", LUMIE_PROG_ID);
 
     unsafe {
         let _ = RegDeleteTreeW(HKEY_CURRENT_USER, to_wide_z(&app_root).as_ptr());
+        let _ = RegDeleteTreeW(HKEY_CURRENT_USER, to_wide_z(&prog_root).as_ptr());
+        let _ = RegDeleteTreeW(HKEY_CURRENT_USER, to_wide_z("Software\\LumiePlayer").as_ptr());
+        delete_hkcu_value("Software\\RegisteredApplications", "LumiePlayer");
+
         for ext in VIDEO_EXTENSIONS {
+            let owp_key = format!("Software\\Classes\\{}\\OpenWithProgids", ext);
+            delete_hkcu_value(&owp_key, LUMIE_PROG_ID);
             let owl_key = format!("Software\\Classes\\{}\\OpenWithList\\{}", ext, exe_name);
             let _ = RegDeleteTreeW(HKEY_CURRENT_USER, to_wide_z(&owl_key).as_ptr());
         }

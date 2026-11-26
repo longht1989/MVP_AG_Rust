@@ -1,14 +1,20 @@
 $ErrorActionPreference = "Stop"
 
 $exeName = "LumiePlayer.exe"
+$progId = "LumiePlayer.Video"
 $appRoot = "HKCU:\Software\Classes\Applications\$exeName"
+$progRoot = "HKCU:\Software\Classes\$progId"
 $exts = @(".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv", ".wmv", ".ts", ".m4v", ".mpg", ".mpeg")
 
-if (Test-Path $appRoot) {
-    Remove-Item -Path $appRoot -Recurse -Force
+foreach ($k in @($appRoot, $progRoot, "HKCU:\Software\LumiePlayer")) {
+    if (Test-Path $k) { Remove-Item -Path $k -Recurse -Force }
+}
+if (Test-Path "HKCU:\Software\RegisteredApplications") {
+    Remove-ItemProperty -Path "HKCU:\Software\RegisteredApplications" -Name "LumiePlayer" -ErrorAction SilentlyContinue
 }
 
 foreach ($ext in $exts) {
+    Remove-ItemProperty -Path "HKCU:\Software\Classes\$ext\OpenWithProgids" -Name $progId -ErrorAction SilentlyContinue
     $owlPath = "HKCU:\Software\Classes\$ext\OpenWithList\$exeName"
     if (Test-Path $owlPath) {
         Remove-Item -Path $owlPath -Recurse -Force

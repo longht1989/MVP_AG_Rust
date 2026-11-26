@@ -411,10 +411,11 @@ fn test_clear_playlist_on_new_folder() {
 
 #[test]
 fn test_windows_open_with_command_builder() {
-    use lumie_player::utils::platform::{build_open_with_command, VIDEO_EXTENSIONS};
+    use lumie_player::utils::platform::{build_open_with_command, LUMIE_PROG_ID, VIDEO_EXTENSIONS};
 
     let cmd = build_open_with_command(std::path::Path::new(r"D:\Apps\LumiePlayer.exe"));
     assert_eq!(cmd, r#""D:\Apps\LumiePlayer.exe" "%1""#);
+    assert_eq!(LUMIE_PROG_ID, "LumiePlayer.Video");
     assert!(VIDEO_EXTENSIONS.contains(&".mp4"));
     assert!(VIDEO_EXTENSIONS.contains(&".mkv"));
     assert!(VIDEO_EXTENSIONS.contains(&".mov"));
