@@ -1,6 +1,8 @@
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use crate::ui::theme::*;
-use crate::ui::timeline::AbDragMode;
+use crate::ui::timeline::{
+    draw_playhead_cap, resolve_timeline_hit_target, AbDragMode, TimelineHitTarget,
+};
 use crate::utils::timecode::format_timecode;
 
 pub struct WaveformAction {
@@ -31,6 +33,13 @@ pub fn render_waveform(
 
     let drag_id = ui.id().with("waveform_ab_drag_mode");
 
+    let played_x = if duration > 0.0 {
+        let progress = (current_pos / duration).clamp(0.0, 1.0) as f32;
+        rect.left() + progress * rect.width()
+    } else {
+        rect.left()
+    };
+
     let (start_x_opt, end_x_opt) = if duration > 0.0 {
         (
             loop_start.map(|s| rect.left() + ((s / duration).clamp(0.0, 1.0) as f32 * rect.width())),
@@ -40,56 +49,21 @@ pub fn render_waveform(
         (None, None)
     };
 
-    let is_near_a = |px: f32, sx: f32| -> bool {
-        (px - sx).abs() <= 14.0 || (px >= sx - 13.0 && px <= sx + 8.0)
-    };
-    let is_near_b = |px: f32, ex: f32| -> bool {
-        (px - ex).abs() <= 14.0 || (px >= ex - 8.0 && px <= ex + 13.0)
-    };
-
-    // 1. Detect drag start using press_origin (the exact coordinates where mouse was pressed)
+    // 1. Detect drag start using press_origin (Playhead always takes priority over Loop A-B)
     if response.drag_started() {
         let origin_pos = ui.input(|i| i.pointer.press_origin()).or_else(|| response.interact_pointer_pos());
         if let Some(pos) = origin_pos {
-            let mode = match (start_x_opt, end_x_opt) {
-                (Some(sx), Some(ex)) => {
-                    let near_a = is_near_a(pos.x, sx);
-                    let near_b = is_near_b(pos.x, ex);
-                    if near_a && near_b {
-                        if pos.x < (sx + ex) / 2.0 {
-                            AbDragMode::EdgeA
-                        } else {
-                            AbDragMode::EdgeB
-                        }
-                    } else if near_a {
-                        AbDragMode::EdgeA
-                    } else if near_b {
-                        AbDragMode::EdgeB
-                    } else if pos.x > sx && pos.x < ex {
-                        AbDragMode::Segment {
-                            initial_start: loop_start.unwrap(),
-                            initial_end: loop_end.unwrap(),
-                            start_pointer_x: pos.x,
-                        }
-                    } else {
-                        AbDragMode::Seek
-                    }
-                }
-                (Some(sx), None) => {
-                    if is_near_a(pos.x, sx) {
-                        AbDragMode::EdgeA
-                    } else {
-                        AbDragMode::Seek
-                    }
-                }
-                (None, Some(ex)) => {
-                    if is_near_b(pos.x, ex) {
-                        AbDragMode::EdgeB
-                    } else {
-                        AbDragMode::Seek
-                    }
-                }
-                _ => AbDragMode::Seek,
+            let mode = match resolve_timeline_hit_target(pos, played_x, None, start_x_opt, end_x_opt) {
+                TimelineHitTarget::PlayheadCap
+                | TimelineHitTarget::CurrentTimeBadge { .. }
+                | TimelineHitTarget::TrackEmpty => AbDragMode::Seek { grab_offset_x: 0.0 },
+                TimelineHitTarget::EdgeA => AbDragMode::EdgeA,
+                TimelineHitTarget::EdgeB => AbDragMode::EdgeB,
+                TimelineHitTarget::Segment => AbDragMode::Segment {
+                    initial_start: loop_start.unwrap(),
+                    initial_end: loop_end.unwrap(),
+                    start_pointer_x: pos.x,
+                },
             };
             ui.data_mut(|d| d.insert_temp(drag_id, mode));
         }
@@ -97,7 +71,8 @@ pub fn render_waveform(
 
     // 2. Handle active dragging with Live Swap
     if response.dragged() {
-        let mode = ui.data_mut(|d| d.get_temp::<AbDragMode>(drag_id)).unwrap_or(AbDragMode::Seek);
+        let mode = ui.data_mut(|d| d.get_temp::<AbDragMode>(drag_id))
+            .unwrap_or(AbDragMode::Seek { grab_offset_x: 0.0 });
         if let Some(pos) = response.interact_pointer_pos() {
             match mode {
                 AbDragMode::EdgeA => {
@@ -105,7 +80,6 @@ pub fn render_waveform(
                     let cur_t = ratio * duration;
                     if let Some(e) = loop_end {
                         if cur_t > e {
-                            // Live Swap: dragged A past B, so swap roles!
                             action.update_loop_range = Some((Some(e), Some(cur_t)));
                             ui.data_mut(|d| d.insert_temp(drag_id, AbDragMode::EdgeB));
                         } else {
@@ -121,7 +95,6 @@ pub fn render_waveform(
                     let cur_t = ratio * duration;
                     if let Some(s) = loop_start {
                         if cur_t < s {
-                            // Live Swap: dragged B before A, so swap roles!
                             action.update_loop_range = Some((Some(cur_t), Some(s)));
                             ui.data_mut(|d| d.insert_temp(drag_id, AbDragMode::EdgeA));
                         } else {
@@ -142,12 +115,15 @@ pub fn render_waveform(
                     action.update_loop_range = Some((Some(new_s), Some(new_e)));
                     ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grabbing);
                 }
-                AbDragMode::Seek | AbDragMode::None => {
+                AbDragMode::Seek { grab_offset_x } => {
                     if duration > 0.0 {
-                        let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                        let effective_x = pos.x - grab_offset_x;
+                        let ratio = ((effective_x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
                         action.seek_to = Some(ratio * duration);
+                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
                     }
                 }
+                AbDragMode::None => {}
             }
         }
     }
@@ -157,15 +133,16 @@ pub fn render_waveform(
         ui.data_mut(|d| d.remove::<AbDragMode>(drag_id));
     }
 
-    // 4. Handle clicks
-    if response.clicked() {
+    // 4. Handle clicks (Playhead takes priority over A-B edges)
+    if response.clicked() && duration > 0.0 {
         let origin_pos = ui.input(|i| i.pointer.press_origin()).or_else(|| response.interact_pointer_pos());
         if let Some(pos) = origin_pos {
-            let near_a = start_x_opt.map_or(false, |sx| is_near_a(pos.x, sx));
-            let near_b = end_x_opt.map_or(false, |ex| is_near_b(pos.x, ex));
-            if !near_a && !near_b && duration > 0.0 {
-                let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
-                action.seek_to = Some(ratio * duration);
+            match resolve_timeline_hit_target(pos, played_x, None, start_x_opt, end_x_opt) {
+                TimelineHitTarget::PlayheadCap | TimelineHitTarget::Segment | TimelineHitTarget::TrackEmpty => {
+                    let ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                    action.seek_to = Some(ratio * duration);
+                }
+                TimelineHitTarget::CurrentTimeBadge { .. } | TimelineHitTarget::EdgeA | TimelineHitTarget::EdgeB => {}
             }
         }
     }
@@ -180,9 +157,6 @@ pub fn render_waveform(
         );
         return action;
     }
-
-    let progress = (current_pos / duration).clamp(0.0, 1.0) as f32;
-    let played_x = rect.left() + progress * rect.width();
 
     // Symmetrical Mirrored Waveform
     let played_color = MONOKAI_GREEN; // Monokai Green #A6E22E
@@ -256,73 +230,31 @@ pub fn render_waveform(
         }
     }
 
-    // Playhead guide line + indicator
-    painter.line_segment(
-        [Pos2::new(played_x, rect.top()), Pos2::new(played_x, rect.bottom())],
-        Stroke::new(2.0f32, Color32::WHITE),
-    );
-    painter.circle_filled(Pos2::new(played_x, rect.top() + 4.0), 4.0, Color32::WHITE);
-    painter.circle_filled(Pos2::new(played_x, rect.bottom() - 4.0), 4.0, Color32::WHITE);
+    // Playhead Cap (Monokai Cyan) + Vertical Guide Line
+    draw_playhead_cap(&painter, played_x, rect.top(), rect.bottom(), MONOKAI_CYAN);
 
-    // Hover Cursor & Timecode Preview Tooltip
+    // Hover Cursor & Timecode Preview Tooltip (Playhead priority over Loop A-B)
     if response.hovered() && !response.dragged() {
         if let Some(pos) = response.hover_pos() {
-            match (start_x_opt, end_x_opt) {
-                (Some(sx), Some(ex)) => {
-                    let near_a = is_near_a(pos.x, sx);
-                    let near_b = is_near_b(pos.x, ex);
-                    if near_a {
-                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
-                        response.clone().on_hover_text_at_pointer(format!("Loop In (A): {} - Kéo để điều chỉnh mốc A", format_timecode(loop_start.unwrap())));
-                    } else if near_b {
-                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
-                        response.clone().on_hover_text_at_pointer(format!("Loop Out (B): {} - Kéo để điều chỉnh mốc B", format_timecode(loop_end.unwrap())));
-                    } else if pos.x > sx && pos.x < ex {
-                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grab);
-                        let seg_len = loop_end.unwrap() - loop_start.unwrap();
-                        response.clone().on_hover_text_at_pointer(format!("Vùng lặp A-B: {:.2}s - Kéo để di chuyển cả đoạn", seg_len));
-                    } else {
-                        let hover_ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
-                        let hover_time = hover_ratio as f64 * duration;
-                        painter.line_segment(
-                            [Pos2::new(pos.x, rect.top()), Pos2::new(pos.x, rect.bottom())],
-                            Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
-                        );
-                        let tc_text = format!("Seek: {}", format_timecode(hover_time));
-                        response.clone().on_hover_text_at_pointer(tc_text);
-                    }
+            match resolve_timeline_hit_target(pos, played_x, None, start_x_opt, end_x_opt) {
+                TimelineHitTarget::PlayheadCap | TimelineHitTarget::CurrentTimeBadge { .. } => {
+                    ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::PointingHand);
+                    response.clone().on_hover_text_at_pointer(format!("Current Time: {} - Kéo để tua", format_timecode(current_pos)));
                 }
-                (Some(sx), None) => {
-                    if is_near_a(pos.x, sx) {
-                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
-                        response.clone().on_hover_text_at_pointer(format!("Loop In (A): {} - Kéo để điều chỉnh mốc A", format_timecode(loop_start.unwrap())));
-                    } else {
-                        let hover_ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
-                        let hover_time = hover_ratio as f64 * duration;
-                        painter.line_segment(
-                            [Pos2::new(pos.x, rect.top()), Pos2::new(pos.x, rect.bottom())],
-                            Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
-                        );
-                        let tc_text = format!("Seek: {}", format_timecode(hover_time));
-                        response.clone().on_hover_text_at_pointer(tc_text);
-                    }
+                TimelineHitTarget::EdgeA => {
+                    ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                    response.clone().on_hover_text_at_pointer(format!("Loop In (A): {} - Kéo để điều chỉnh mốc A", format_timecode(loop_start.unwrap())));
                 }
-                (None, Some(ex)) => {
-                    if is_near_b(pos.x, ex) {
-                        ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
-                        response.clone().on_hover_text_at_pointer(format!("Loop Out (B): {} - Kéo để điều chỉnh mốc B", format_timecode(loop_end.unwrap())));
-                    } else {
-                        let hover_ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
-                        let hover_time = hover_ratio as f64 * duration;
-                        painter.line_segment(
-                            [Pos2::new(pos.x, rect.top()), Pos2::new(pos.x, rect.bottom())],
-                            Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
-                        );
-                        let tc_text = format!("Seek: {}", format_timecode(hover_time));
-                        response.clone().on_hover_text_at_pointer(tc_text);
-                    }
+                TimelineHitTarget::EdgeB => {
+                    ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
+                    response.clone().on_hover_text_at_pointer(format!("Loop Out (B): {} - Kéo để điều chỉnh mốc B", format_timecode(loop_end.unwrap())));
                 }
-                _ => {
+                TimelineHitTarget::Segment => {
+                    ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grab);
+                    let seg_len = loop_end.unwrap() - loop_start.unwrap();
+                    response.clone().on_hover_text_at_pointer(format!("Vùng lặp A-B: {:.2}s - Kéo để di chuyển cả đoạn", seg_len));
+                }
+                TimelineHitTarget::TrackEmpty => {
                     let hover_ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
                     let hover_time = hover_ratio as f64 * duration;
                     painter.line_segment(

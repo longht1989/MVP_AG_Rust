@@ -420,3 +420,82 @@ fn test_windows_open_with_command_builder() {
     assert!(VIDEO_EXTENSIONS.contains(&".mkv"));
     assert!(VIDEO_EXTENSIONS.contains(&".mov"));
 }
+
+#[test]
+fn test_playhead_priority_over_loop_ab_and_badge_flip() {
+    use eframe::egui::{Pos2, Rect, Vec2};
+    use lumie_player::ui::timeline::{
+        compute_current_time_badge_rect, resolve_timeline_hit_target, TimelineHitTarget,
+    };
+
+    let timeline_rect = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(1000.0, 42.0));
+    let badge_w = 88.0;
+    let badge_h = 16.0;
+
+    // 1. Badge sits right of playhead normally, flips left near right edge
+    let badge_normal = compute_current_time_badge_rect(250.0, timeline_rect, badge_w, badge_h);
+    assert_eq!(badge_normal.left(), 257.0);
+    assert_eq!(badge_normal.right(), 345.0);
+
+    let badge_flipped = compute_current_time_badge_rect(960.0, timeline_rect, badge_w, badge_h);
+    assert_eq!(badge_flipped.right(), 953.0);
+    assert_eq!(badge_flipped.left(), 865.0);
+
+    // 2. Playhead sits inside [A=200 .. B=500]; clicking playhead (x=250) prioritizes PlayheadCap over Segment
+    let hit_cap = resolve_timeline_hit_target(
+        Pos2::new(252.0, 10.0),
+        250.0,
+        Some(badge_normal),
+        Some(200.0),
+        Some(500.0),
+    );
+    assert_eq!(hit_cap, TimelineHitTarget::PlayheadCap);
+
+    // 3. Even when playhead overlaps Edge A (x=200), PlayheadCap wins over EdgeA
+    let badge_at_a = compute_current_time_badge_rect(200.0, timeline_rect, badge_w, badge_h);
+    let hit_at_a = resolve_timeline_hit_target(
+        Pos2::new(202.0, 20.0),
+        200.0,
+        Some(badge_at_a),
+        Some(200.0),
+        Some(500.0),
+    );
+    assert_eq!(hit_at_a, TimelineHitTarget::PlayheadCap);
+
+    // 4. Current Time Badge overlapping Edge B (e.g. playhead=250, badge=257..345, B=300) prioritizes CurrentTimeBadge
+    let hit_badge = resolve_timeline_hit_target(
+        Pos2::new(300.0, 8.0),
+        250.0,
+        Some(badge_normal),
+        Some(200.0),
+        Some(300.0),
+    );
+    assert_eq!(
+        hit_badge,
+        TimelineHitTarget::CurrentTimeBadge {
+            grab_offset_x: 50.0
+        }
+    );
+
+    // 5. Clicking Edge B away from Playhead & Badge hits EdgeB; clicking middle hits Segment
+    assert_eq!(
+        resolve_timeline_hit_target(
+            Pos2::new(500.0, 28.0),
+            250.0,
+            Some(badge_normal),
+            Some(200.0),
+            Some(500.0)
+        ),
+        TimelineHitTarget::EdgeB
+    );
+    assert_eq!(
+        resolve_timeline_hit_target(
+            Pos2::new(400.0, 28.0),
+            250.0,
+            Some(badge_normal),
+            Some(200.0),
+            Some(500.0)
+        ),
+        TimelineHitTarget::Segment
+    );
+}
