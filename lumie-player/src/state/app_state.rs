@@ -79,3 +79,23 @@ impl Default for AppState {
         }
     }
 }
+
+impl AppState {
+    /// Clears any prior playlist items and replaces them with entries from a newly chosen watched folder.
+    pub fn replace_playlist_with_folder(&mut self, folder: std::path::PathBuf, entries: &[std::path::PathBuf]) {
+        self.playlist.clear();
+        self.selected_playlist_index = None;
+        self.watched_folder = Some(folder);
+        self.folder_sync_enabled = true;
+
+        for path in entries {
+            let path_str = path.to_string_lossy().to_string();
+            self.playlist.push(MediaItem::new(&path_str));
+        }
+
+        if !self.playlist.is_empty() {
+            self.selected_playlist_index = Some(0);
+            self.scroll_to_selected = true;
+        }
+    }
+}

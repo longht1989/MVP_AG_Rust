@@ -48,6 +48,59 @@ pub fn render_about_dialog(
                 );
             });
 
+        ui.add_space(6.0);
+
+        // Windows Explorer "Open with" integration box
+        let ow_msg_id = ui.id().with("about_open_with_msg");
+        let ow_status = crate::utils::platform::get_open_with_status();
+        egui::Frame::NONE
+            .fill(MONOKAI_PANEL)
+            .stroke(egui::Stroke::new(1.0_f32, MONOKAI_BORDER))
+            .inner_margin(8.0)
+            .corner_radius(4.0)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Tích hợp Windows 'Open with' (Chuột phải file video):").strong().color(MONOKAI_CYAN));
+                    let (badge_txt, badge_col) = if ow_status.is_registered && ow_status.matches_current_exe {
+                        ("Đã đăng ký", MONOKAI_GREEN)
+                    } else if ow_status.is_registered {
+                        ("Cần cập nhật đường dẫn", MONOKAI_YELLOW)
+                    } else {
+                        ("Chưa đăng ký", MONOKAI_MUTED)
+                    };
+                    ui.label(RichText::new(format!("[{}]", badge_txt)).strong().color(badge_col));
+                });
+
+                ui.horizontal(|ui| {
+                    let register_label = if ow_status.is_registered && !ow_status.matches_current_exe {
+                        "Cập nhật Windows 'Open with'"
+                    } else {
+                        "Thêm vào Windows 'Open with'"
+                    };
+                    if ui.button(RichText::new(register_label).color(MONOKAI_FG)).clicked() {
+                        let res_msg = match crate::utils::platform::register_open_with() {
+                            Ok(msg) => msg,
+                            Err(err) => err,
+                        };
+                        ui.data_mut(|d| d.insert_temp(ow_msg_id, res_msg));
+                    }
+
+                    if ow_status.is_registered {
+                        if ui.button(RichText::new("Gỡ khỏi 'Open with'").color(MONOKAI_PINK)).clicked() {
+                            let res_msg = match crate::utils::platform::unregister_open_with() {
+                                Ok(msg) => msg,
+                                Err(err) => err,
+                            };
+                            ui.data_mut(|d| d.insert_temp(ow_msg_id, res_msg));
+                        }
+                    }
+                });
+
+                if let Some(feedback) = ui.data_mut(|d| d.get_temp::<String>(ow_msg_id)) {
+                    ui.label(RichText::new(feedback).size(11.0).color(MONOKAI_YELLOW));
+                }
+            });
+
         ui.add_space(8.0);
         ui.label(RichText::new("Thư viện & Công cụ Mã nguồn mở bên thứ ba (Third-Party Licenses):").strong().color(MONOKAI_FG));
         ui.add_space(2.0);
@@ -107,8 +160,8 @@ pub fn render_about_dialog(
         let mut open_flag = true;
         Window::new("About LumiePlayer")
             .open(&mut open_flag)
-            .default_width(650.0)
-            .default_height(480.0)
+            .default_width(660.0)
+            .default_height(560.0)
             .resizable(true)
             .show(ctx, |ui| {
                 draw_content(ui, is_open);
@@ -121,8 +174,8 @@ pub fn render_about_dialog(
             ViewportId::from_hash_of("about_dialog"),
             ViewportBuilder::default()
                 .with_title("About LumiePlayer")
-                .with_inner_size([650.0, 480.0])
-                .with_min_inner_size([450.0, 320.0])
+                .with_inner_size([660.0, 560.0])
+                .with_min_inner_size([450.0, 360.0])
                 .with_resizable(true),
             |ctx, _class| {
                 if ctx.input(|i| i.viewport().close_requested() || i.key_pressed(Key::Escape)) {

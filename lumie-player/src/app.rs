@@ -23,8 +23,11 @@ pub enum AsyncEvent {
 }
 
 fn is_supported_video(path: &std::path::Path) -> bool {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-    matches!(ext.as_str(), "mp4" | "mov" | "mkv" | "avi" | "webm" | "flv" | "wmv" | "ts" | "m4v" | "mpg" | "mpeg")
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    let dot_ext = format!(".{}", ext.to_ascii_lowercase());
+    crate::utils::platform::VIDEO_EXTENSIONS.contains(&dot_ext.as_str())
 }
 
 fn setup_custom_fonts(ctx: &egui::Context) {
@@ -78,6 +81,7 @@ pub struct LumieApp {
     async_rx: Receiver<AsyncEvent>,
     video_host: Option<VideoHost>,
     last_folder_sync_check: std::time::Instant,
+    pending_initial_files: Vec<String>,
 }
 
 impl LumieApp {
@@ -130,6 +134,7 @@ impl LumieApp {
             async_rx,
             video_host: None,
             last_folder_sync_check: std::time::Instant::now(),
+            pending_initial_files: Vec::new(),
         };
 
         // Probe metadata for restored playlist items
@@ -159,20 +164,8 @@ impl LumieApp {
             }
         }
         app.state.screenshot_path = screenshot_path;
-        if let Some(f_a) = file_args.get(0) {
-            let p = std::path::Path::new(f_a);
-            if p.is_dir() {
-                app.import_folder(p);
-            } else {
-                app.load_video_a(f_a);
-            }
-        }
-        if let Some(f_b) = file_args.get(1) {
-            let p = std::path::Path::new(f_b);
-            if !p.is_dir() {
-                app.load_video_b(f_b);
-            }
-        }
+        // Defer loading CLI / Explorer "Open with" file args until VideoHost attaches its child HWNDs in update()
+        app.pending_initial_files = file_args;
 
         app
     }
@@ -218,33 +211,25 @@ impl LumieApp {
             .to_string();
         let total_count = entries.len();
 
-        self.state.watched_folder = Some(folder.to_path_buf());
-        self.state.folder_sync_enabled = true;
+        // Clear existing playlist when selecting a new folder
+        let ordered_paths: Vec<std::path::PathBuf> = entries.iter().map(|(p, _)| p.clone()).collect();
+        self.state.replace_playlist_with_folder(folder.to_path_buf(), &ordered_paths);
 
-        // Thêm vào playlist (nếu chưa có)
-        let mut added_count = 0;
-        for (path, _) in &entries {
-            let path_str = path.to_string_lossy().to_string();
-            if !self.state.playlist.iter().any(|item| item.file_path == path_str) {
-                self.state.playlist.push(MediaItem::new(&path_str));
-                self.probe_playlist_item(&path_str);
-                added_count += 1;
-            }
+        let item_paths: Vec<String> = self.state.playlist.iter().map(|m| m.file_path.clone()).collect();
+        for path_str in &item_paths {
+            self.probe_playlist_item(path_str);
         }
 
         self.save_playlist_to_settings();
 
-        // Nếu chưa nạp video nào, tự động nạp file đầu tiên (mới nhất) làm Video A
-        if self.state.file_a.is_none() {
-            if let Some((first_path, _)) = entries.first() {
-                let path_str = first_path.to_string_lossy().to_string();
-                self.load_video_a(&path_str);
-            }
+        // Automatically switch Video A to the newest video in the new folder
+        if let Some(first_path) = item_paths.first() {
+            self.load_video_a(first_path);
         }
 
         self.state.status_message = format!(
-            "📁 Đã nhập thư mục: {} (Tìm thấy {} video, +{} mới, tự động đồng bộ)",
-            folder_name, total_count, added_count
+            "📁 Đã nhập thư mục: {} ({} video, tự động đồng bộ)",
+            folder_name, total_count
         );
     }
 
@@ -804,6 +789,24 @@ impl eframe::App for LumieApp {
             }
         }
 
+        if !self.pending_initial_files.is_empty() {
+            let pending = std::mem::take(&mut self.pending_initial_files);
+            if let Some(f_a) = pending.get(0) {
+                let p = std::path::Path::new(f_a);
+                if p.is_dir() {
+                    self.import_folder(p);
+                } else {
+                    self.load_video_a(f_a);
+                }
+            }
+            if let Some(f_b) = pending.get(1) {
+                let p = std::path::Path::new(f_b);
+                if !p.is_dir() {
+                    self.load_video_b(f_b);
+                }
+            }
+        }
+
         // Top Panel: Toolbar + Compare Controls
         egui::TopBottomPanel::top("top_toolbar").show(ctx, |ui| {
             let toolbar_action = render_toolbar(
@@ -1154,30 +1157,42 @@ impl eframe::App for LumieApp {
                     host.clear_clip_b();
                     host.set_geometry_a(px_x, px_y, px_w, px_h, self.state.file_a.is_some());
                     host.set_geometry_b(0, 0, 0, 0, false);
+                    host.set_divider_geometry(0, 0, 0, 0, false);
                 } else {
                     match self.state.compare_layout {
                         crate::state::app_state::CompareLayout::SideBySide => {
                             let half_w = px_w / 2;
+                            let div_x = (px_x + half_w - 1).clamp(px_x, (px_x + px_w - 3).max(px_x));
+                            let left_w = (div_x - px_x).max(0);
+                            let right_x = div_x + 3;
+                            let right_w = ((px_x + px_w) - right_x).max(0);
                             host.clear_clip_a();
                             host.clear_clip_b();
-                            host.set_geometry_a(px_x, px_y, half_w, px_h, true);
-                            host.set_geometry_b(px_x + half_w, px_y, px_w - half_w, px_h, true);
+                            host.set_geometry_a(px_x, px_y, left_w.max(1), px_h, left_w > 0);
+                            host.set_geometry_b(right_x, px_y, right_w.max(1), px_h, right_w > 0);
+                            host.set_divider_geometry(div_x, px_y, 3, px_h, true);
                         }
                         crate::state::app_state::CompareLayout::SplitWipe => {
                             match self.state.split_wipe.orientation {
                                 crate::state::split_wipe::SplitOrientation::Vertical => {
                                     let split_w = ((px_w as f32) * self.state.split_wipe.split_position) as i32;
-                                    host.set_clip_region_a(0, 0, split_w, px_h);
-                                    host.set_clip_region_b(split_w, 0, px_w, px_h);
+                                    let div_x = (px_x + split_w - 1).clamp(px_x, (px_x + px_w - 3).max(px_x));
+                                    let div_rel_x = div_x - px_x;
+                                    host.set_clip_region_a(0, 0, div_rel_x, px_h);
+                                    host.set_clip_region_b(div_rel_x + 3, 0, px_w, px_h);
                                     host.set_geometry_a(px_x, px_y, px_w, px_h, true);
                                     host.set_geometry_b(px_x, px_y, px_w, px_h, true);
+                                    host.set_divider_geometry(div_x, px_y, 3, px_h, true);
                                 }
                                 crate::state::split_wipe::SplitOrientation::Horizontal => {
                                     let split_h = ((px_h as f32) * self.state.split_wipe.split_position) as i32;
-                                    host.set_clip_region_a(0, 0, px_w, split_h);
-                                    host.set_clip_region_b(0, split_h, px_w, px_h);
+                                    let div_y = (px_y + split_h - 1).clamp(px_y, (px_y + px_h - 3).max(px_y));
+                                    let div_rel_y = div_y - px_y;
+                                    host.set_clip_region_a(0, 0, px_w, div_rel_y);
+                                    host.set_clip_region_b(0, div_rel_y + 3, px_w, px_h);
                                     host.set_geometry_a(px_x, px_y, px_w, px_h, true);
                                     host.set_geometry_b(px_x, px_y, px_w, px_h, true);
+                                    host.set_divider_geometry(px_x, div_y, px_w, 3, true);
                                 }
                             }
                         }

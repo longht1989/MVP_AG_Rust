@@ -492,43 +492,7 @@ pub fn render_timeline(
                     ui.add_sized([65.0, 14.0], vol_slider);
                 });
 
-                // --- Stereo Audio VU Meter ---
-                let vu_size = Vec2::new(12.0, 16.0);
-                let (vu_rect, _) = ui.allocate_exact_size(vu_size, Sense::hover());
-                let vu_painter = ui.painter_at(vu_rect);
-
-                // Background
-                vu_painter.rect_filled(vu_rect, 1.0, MONOKAI_PANEL);
-
-                let (lvl_l, lvl_r) = if is_playing && !is_muted && *volume > 0.0 {
-                    let base = (*volume as f32 / 100.0).clamp(0.0, 1.0);
-                    // Organic slight oscillation for realistic audio meter feedback
-                    let t = ui.input(|i| i.time) as f32;
-                    let mod_l = ((t * 8.0).sin() * 0.15 + (t * 19.0).cos() * 0.1).clamp(-0.2, 0.2);
-                    let mod_r = ((t * 9.0).cos() * 0.15 + (t * 17.0).sin() * 0.1).clamp(-0.2, 0.2);
-                    ((base + mod_l).clamp(0.08, 1.0), (base + mod_r).clamp(0.08, 1.0))
-                } else {
-                    (0.0, 0.0)
-                };
-
-                let bar_w = 4.0;
-                // Channel Left bar
-                let h_l = lvl_l * vu_rect.height();
-                let rect_l = Rect::from_min_max(
-                    Pos2::new(vu_rect.left() + 1.0, vu_rect.bottom() - h_l),
-                    Pos2::new(vu_rect.left() + 1.0 + bar_w, vu_rect.bottom()),
-                );
-                let col_l = if lvl_l > 0.85 { MONOKAI_PINK } else if lvl_l > 0.65 { MONOKAI_YELLOW } else { MONOKAI_GREEN };
-                vu_painter.rect_filled(rect_l, 1.0, col_l);
-
-                // Channel Right bar
-                let h_r = lvl_r * vu_rect.height();
-                let rect_r = Rect::from_min_max(
-                    Pos2::new(vu_rect.left() + 6.0, vu_rect.bottom() - h_r),
-                    Pos2::new(vu_rect.left() + 6.0 + bar_w, vu_rect.bottom()),
-                );
-                let col_r = if lvl_r > 0.85 { MONOKAI_PINK } else if lvl_r > 0.65 { MONOKAI_YELLOW } else { MONOKAI_GREEN };
-                vu_painter.rect_filled(rect_r, 1.0, col_r);
+                ui.add_space(4.0);
 
                 // Mute / Unmute Button (Monochrome symbol)
                 let mute_symbol = if is_muted || *volume <= 0.0 { "🔇" } else { "🔊" };

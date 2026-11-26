@@ -1,6 +1,6 @@
 use std::ptr;
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
+use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, CreateSolidBrush, InvalidateRect, SetWindowRgn};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -9,10 +9,13 @@ pub struct VideoHost {
     pub parent_hwnd: HWND,
     pub hwnd_a: HWND,
     pub hwnd_b: HWND,
+    pub hwnd_divider: HWND,
     is_visible_a: bool,
     is_visible_b: bool,
+    is_visible_divider: bool,
     last_rect_a: (i32, i32, i32, i32),
     last_rect_b: (i32, i32, i32, i32),
+    last_rect_divider: (i32, i32, i32, i32),
 }
 
 unsafe impl Send for VideoHost {}
@@ -50,6 +53,14 @@ unsafe extern "system" fn video_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, l
     match msg {
         WM_ERASEBKGND => 1, // Prevent GDI from erasing background (prevents white/black flicker)
         WM_NCHITTEST => HTTRANSPARENT as LRESULT, // Forward all mouse clicks/scroll/drags to parent egui window!
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+unsafe extern "system" fn divider_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match msg {
+        // Transparent to hit-testing so egui handles cursor changes and drag-splitting cleanly
+        WM_NCHITTEST => HTTRANSPARENT as LRESULT,
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
 }
@@ -136,17 +147,47 @@ impl VideoHost {
                 ptr::null(),
             );
 
-            if hwnd_a.is_null() || hwnd_b.is_null() {
+            // Register dedicated divider overlay class (Monokai Cyan #66D9EF => COLORREF 0x00EFD966)
+            let div_class_name: Vec<u16> = "LumieDividerClass\0".encode_utf16().collect();
+            let mut wc_div: WNDCLASSEXW = std::mem::zeroed();
+            wc_div.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
+            wc_div.style = CS_HREDRAW | CS_VREDRAW;
+            wc_div.lpfnWndProc = Some(divider_wnd_proc);
+            wc_div.hInstance = hinstance;
+            wc_div.hbrBackground = CreateSolidBrush(0x00EFD966);
+            wc_div.lpszClassName = div_class_name.as_ptr();
+            RegisterClassExW(&wc_div);
+
+            let title_div: Vec<u16> = "LumieCompareDivider\0".encode_utf16().collect();
+            let hwnd_divider = CreateWindowExW(
+                0,
+                div_class_name.as_ptr(),
+                title_div.as_ptr(),
+                style,
+                -10000,
+                -10000,
+                3,
+                3,
+                parent,
+                ptr::null_mut(),
+                hinstance,
+                ptr::null(),
+            );
+
+            if hwnd_a.is_null() || hwnd_b.is_null() || hwnd_divider.is_null() {
                 if !hwnd_a.is_null() {
                     DestroyWindow(hwnd_a);
                 }
                 if !hwnd_b.is_null() {
                     DestroyWindow(hwnd_b);
                 }
+                if !hwnd_divider.is_null() {
+                    DestroyWindow(hwnd_divider);
+                }
                 return None;
             }
 
-            // Park hwnd_b off-screen immediately so its swapchain never peeks through
+            // Park hwnd_b and hwnd_divider off-screen immediately so their swapchains/surfaces never peek through
             SetWindowPos(
                 hwnd_b,
                 ptr::null_mut(),
@@ -156,15 +197,19 @@ impl VideoHost {
                 1,
                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW,
             );
+            ShowWindow(hwnd_divider, SW_HIDE);
 
             Some(Self {
                 parent_hwnd: parent,
                 hwnd_a,
                 hwnd_b,
+                hwnd_divider,
                 is_visible_a: false,
                 is_visible_b: false,
+                is_visible_divider: false,
                 last_rect_a: (0, 0, 0, 0),
                 last_rect_b: (-10000, -10000, 1, 1),
+                last_rect_divider: (-10000, -10000, 1, 1),
             })
         }
     }
@@ -272,6 +317,53 @@ impl VideoHost {
         }
     }
 
+    /// Positions and brings the crisp 3px Monokai Cyan split divider child HWND on top of both video HWNDs.
+    pub fn set_divider_geometry(&mut self, x: i32, y: i32, w: i32, h: i32, visible: bool) {
+        unsafe {
+            if !visible {
+                if self.is_visible_divider {
+                    ShowWindow(self.hwnd_divider, SW_HIDE);
+                    self.is_visible_divider = false;
+                }
+                if self.last_rect_divider != (-10000, -10000, 1, 1) {
+                    self.last_rect_divider = (-10000, -10000, 1, 1);
+                    SetWindowPos(
+                        self.hwnd_divider,
+                        ptr::null_mut(),
+                        -10000,
+                        -10000,
+                        1,
+                        1,
+                        SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW,
+                    );
+                }
+                return;
+            }
+
+            let needs_show = !self.is_visible_divider;
+            if needs_show {
+                ShowWindow(self.hwnd_divider, SW_SHOW);
+                self.is_visible_divider = true;
+            }
+
+            let target = (x, y, w.max(1), h.max(1));
+            if self.last_rect_divider != target || needs_show {
+                self.last_rect_divider = target;
+                // HWND_TOP (null) guarantees the divider sits cleanly above hwnd_a and hwnd_b
+                SetWindowPos(
+                    self.hwnd_divider,
+                    ptr::null_mut(),
+                    target.0,
+                    target.1,
+                    target.2,
+                    target.3,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+                InvalidateRect(self.hwnd_divider, ptr::null(), 1);
+            }
+        }
+    }
+
     pub fn hide_all(&mut self) {
         unsafe {
             if self.is_visible_a {
@@ -282,8 +374,13 @@ impl VideoHost {
                 ShowWindow(self.hwnd_b, SW_HIDE);
                 self.is_visible_b = false;
             }
+            if self.is_visible_divider {
+                ShowWindow(self.hwnd_divider, SW_HIDE);
+                self.is_visible_divider = false;
+            }
             self.last_rect_a = (0, 0, 0, 0);
             self.last_rect_b = (0, 0, 0, 0);
+            self.last_rect_divider = (-10000, -10000, 1, 1);
         }
     }
 }
@@ -296,6 +393,9 @@ impl Drop for VideoHost {
             }
             if !self.hwnd_b.is_null() {
                 DestroyWindow(self.hwnd_b);
+            }
+            if !self.hwnd_divider.is_null() {
+                DestroyWindow(self.hwnd_divider);
             }
         }
     }
@@ -380,5 +480,202 @@ unsafe fn enable_window_dark_mode(hwnd: HWND) {
 
 #[cfg(not(windows))]
 unsafe fn enable_window_dark_mode(_hwnd: HWND) {}
+
+pub const VIDEO_EXTENSIONS: &[&str] = &[
+    ".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv", ".wmv", ".ts", ".m4v", ".mpg", ".mpeg",
+];
+
+/// Builds the Windows Registry command template (`"<exe_path>" "%1"`) for Open With.
+pub fn build_open_with_command(exe_path: &std::path::Path) -> String {
+    format!("\"{}\" \"%1\"", exe_path.display())
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct OpenWithStatus {
+    pub is_registered: bool,
+    pub matches_current_exe: bool,
+    pub exe_path_display: String,
+}
+
+#[cfg(windows)]
+fn current_exe_info() -> (std::path::PathBuf, String) {
+    let exe_path = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("LumiePlayer.exe"));
+    let exe_name = exe_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("LumiePlayer.exe")
+        .to_string();
+    (exe_path, exe_name)
+}
+
+#[cfg(windows)]
+fn to_wide_z(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(windows)]
+unsafe fn set_hkcu_sz_value(subkey: &str, value_name: Option<&str>, data: &str) -> Result<(), u32> {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, REG_SZ,
+    };
+
+    let subkey_w = to_wide_z(subkey);
+    let mut hkey: HKEY = ptr::null_mut();
+    let status = unsafe { RegCreateKeyW(HKEY_CURRENT_USER, subkey_w.as_ptr(), &mut hkey) };
+    if status != 0 {
+        return Err(status);
+    }
+
+    let val_w = value_name.map(to_wide_z);
+    let val_ptr = val_w.as_ref().map_or(ptr::null(), |v| v.as_ptr());
+    let data_w = to_wide_z(data);
+    let byte_len = (data_w.len() * std::mem::size_of::<u16>()) as u32;
+
+    let set_status = unsafe {
+        RegSetValueExW(
+            hkey,
+            val_ptr,
+            0,
+            REG_SZ,
+            data_w.as_ptr() as *const u8,
+            byte_len,
+        )
+    };
+    unsafe {
+        RegCloseKey(hkey);
+    }
+
+    if set_status != 0 {
+        Err(set_status)
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+unsafe fn read_hkcu_default_sz(subkey: &str) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, REG_SZ,
+    };
+
+    let subkey_w = to_wide_z(subkey);
+    let mut hkey: HKEY = ptr::null_mut();
+    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey_w.as_ptr(), 0, KEY_READ, &mut hkey) } != 0 {
+        return None;
+    }
+
+    let mut reg_type: u32 = 0;
+    let mut byte_len: u32 = 0;
+    let q1 = unsafe { RegQueryValueExW(hkey, ptr::null(), ptr::null_mut(), &mut reg_type, ptr::null_mut(), &mut byte_len) };
+    if q1 != 0 || reg_type != REG_SZ || byte_len < 2 {
+        unsafe { RegCloseKey(hkey); }
+        return None;
+    }
+
+    let mut buf = vec![0u16; (byte_len as usize + 1) / 2];
+    let q2 = unsafe {
+        RegQueryValueExW(
+            hkey,
+            ptr::null(),
+            ptr::null_mut(),
+            &mut reg_type,
+            buf.as_mut_ptr() as *mut u8,
+            &mut byte_len,
+        )
+    };
+    unsafe { RegCloseKey(hkey); }
+    if q2 != 0 {
+        return None;
+    }
+
+    while buf.last() == Some(&0) {
+        buf.pop();
+    }
+    Some(String::from_utf16_lossy(&buf))
+}
+
+#[cfg(windows)]
+pub fn get_open_with_status() -> OpenWithStatus {
+    let (exe_path, exe_name) = current_exe_info();
+    let expected_cmd = build_open_with_command(&exe_path);
+    let cmd_key = format!("Software\\Classes\\Applications\\{}\\shell\\open\\command", exe_name);
+    let reg_cmd = unsafe { read_hkcu_default_sz(&cmd_key) };
+    OpenWithStatus {
+        is_registered: reg_cmd.is_some(),
+        matches_current_exe: reg_cmd.as_deref().map_or(false, |c| c.eq_ignore_ascii_case(&expected_cmd)),
+        exe_path_display: exe_path.display().to_string(),
+    }
+}
+
+/// Registers LumiePlayer in per-user HKCU Windows "Open with" menu (no Administrator privileges required).
+#[cfg(windows)]
+pub fn register_open_with() -> Result<String, String> {
+    use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+
+    let (exe_path, exe_name) = current_exe_info();
+    let app_root = format!("Software\\Classes\\Applications\\{}", exe_name);
+    let cmd = build_open_with_command(&exe_path);
+    let icon_val = format!("\"{}\",0", exe_path.display());
+
+    unsafe {
+        set_hkcu_sz_value(&app_root, Some("FriendlyAppName"), "LumiePlayer")
+            .map_err(|e| format!("Registry error ({}) tại {}", e, app_root))?;
+        set_hkcu_sz_value(&format!("{}\\DefaultIcon", app_root), None, &icon_val)
+            .map_err(|e| format!("Registry error ({}) tại DefaultIcon", e))?;
+        set_hkcu_sz_value(&format!("{}\\shell\\open", app_root), None, "Open with LumiePlayer")
+            .map_err(|e| format!("Registry error ({}) tại shell\\open", e))?;
+        set_hkcu_sz_value(&format!("{}\\shell\\open", app_root), Some("FriendlyAppName"), "LumiePlayer")
+            .map_err(|e| format!("Registry error ({}) tại FriendlyAppName", e))?;
+        set_hkcu_sz_value(&format!("{}\\shell\\open\\command", app_root), None, &cmd)
+            .map_err(|e| format!("Registry error ({}) tại command", e))?;
+
+        let supported_key = format!("{}\\SupportedTypes", app_root);
+        for ext in VIDEO_EXTENSIONS {
+            let _ = set_hkcu_sz_value(&supported_key, Some(ext), "");
+            let owl_key = format!("Software\\Classes\\{}\\OpenWithList\\{}", ext, exe_name);
+            let _ = set_hkcu_sz_value(&owl_key, None, "");
+        }
+
+        SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, ptr::null(), ptr::null());
+    }
+
+    Ok(format!("Đã thêm {} vào menu Windows 'Open with'", exe_name))
+}
+
+/// Removes LumiePlayer entries from per-user HKCU Windows "Open with" menu.
+#[cfg(windows)]
+pub fn unregister_open_with() -> Result<String, String> {
+    use windows_sys::Win32::System::Registry::{RegDeleteTreeW, HKEY_CURRENT_USER};
+    use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+
+    let (_exe_path, exe_name) = current_exe_info();
+    let app_root = format!("Software\\Classes\\Applications\\{}", exe_name);
+
+    unsafe {
+        let _ = RegDeleteTreeW(HKEY_CURRENT_USER, to_wide_z(&app_root).as_ptr());
+        for ext in VIDEO_EXTENSIONS {
+            let owl_key = format!("Software\\Classes\\{}\\OpenWithList\\{}", ext, exe_name);
+            let _ = RegDeleteTreeW(HKEY_CURRENT_USER, to_wide_z(&owl_key).as_ptr());
+        }
+        SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, ptr::null(), ptr::null());
+    }
+
+    Ok(format!("Đã gỡ {} khỏi menu Windows 'Open with'", exe_name))
+}
+
+#[cfg(not(windows))]
+pub fn get_open_with_status() -> OpenWithStatus {
+    OpenWithStatus::default()
+}
+
+#[cfg(not(windows))]
+pub fn register_open_with() -> Result<String, String> {
+    Err("Windows Registry is only supported on Windows".to_string())
+}
+
+#[cfg(not(windows))]
+pub fn unregister_open_with() -> Result<String, String> {
+    Err("Windows Registry is only supported on Windows".to_string())
+}
 
 

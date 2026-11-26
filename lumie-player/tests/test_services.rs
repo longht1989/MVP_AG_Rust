@@ -365,3 +365,57 @@ fn test_viewport_pan_hand_tool_direction() {
     assert!(pan_delta.0 < 0.0);
     assert!(pan_delta.1 < 0.0);
 }
+
+#[test]
+fn test_split_divider_ratio_calculation() {
+    use lumie_player::ui::video_viewport::compute_split_ratio;
+
+    assert!((compute_split_ratio(500.0, 100.0, 800.0) - 0.5).abs() < 1e-6);
+    assert_eq!(compute_split_ratio(50.0, 100.0, 800.0), 0.0);
+    assert_eq!(compute_split_ratio(1000.0, 100.0, 800.0), 1.0);
+    assert_eq!(compute_split_ratio(200.0, 100.0, 0.0), 0.5);
+}
+
+#[test]
+fn test_clear_playlist_on_new_folder() {
+    use lumie_player::models::MediaItem;
+    use lumie_player::state::AppState;
+
+    let mut state = AppState::default();
+    state.playlist.push(MediaItem::new("C:/old_folder/old_clip_1.mp4"));
+    state.playlist.push(MediaItem::new("C:/old_folder/old_clip_2.mkv"));
+    state.selected_playlist_index = Some(1);
+
+    let new_folder = PathBuf::from("C:/new_folder");
+    let new_entries = vec![
+        PathBuf::from("C:/new_folder/newest.mp4"),
+        PathBuf::from("C:/new_folder/older.mov"),
+    ];
+    state.replace_playlist_with_folder(new_folder.clone(), &new_entries);
+
+    assert_eq!(state.playlist.len(), 2);
+    assert_eq!(state.playlist[0].file_name, "newest.mp4");
+    assert_eq!(state.playlist[1].file_name, "older.mov");
+    assert_eq!(state.selected_playlist_index, Some(0));
+    assert_eq!(state.watched_folder, Some(new_folder));
+    assert!(state.folder_sync_enabled);
+    assert!(state.scroll_to_selected);
+
+    // Selecting an empty folder also clears prior playlist cleanly
+    let empty_folder = PathBuf::from("C:/empty_folder");
+    state.replace_playlist_with_folder(empty_folder.clone(), &[]);
+    assert!(state.playlist.is_empty());
+    assert_eq!(state.selected_playlist_index, None);
+    assert_eq!(state.watched_folder, Some(empty_folder));
+}
+
+#[test]
+fn test_windows_open_with_command_builder() {
+    use lumie_player::utils::platform::{build_open_with_command, VIDEO_EXTENSIONS};
+
+    let cmd = build_open_with_command(std::path::Path::new(r"D:\Apps\LumiePlayer.exe"));
+    assert_eq!(cmd, r#""D:\Apps\LumiePlayer.exe" "%1""#);
+    assert!(VIDEO_EXTENSIONS.contains(&".mp4"));
+    assert!(VIDEO_EXTENSIONS.contains(&".mkv"));
+    assert!(VIDEO_EXTENSIONS.contains(&".mov"));
+}
