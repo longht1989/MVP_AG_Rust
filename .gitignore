@@ -2,11 +2,7 @@
 target/
 **/target/
 
-## Build and binary output directories
-bin/
-obj/
-[Bb]in/
-[Oo]bj/
+## Distribution & packaged binaries
 dist/*.zip
 dist/windows/*.exe
 dist/windows/*.dll
@@ -17,13 +13,9 @@ dist/windows/*.pdb
 *.dll
 *.pdb
 
-## Visual Studio / VS Code / IDE
+## IDE / Editor
 .vs/
 .idea/
-*.user
-*.suo
-*.userosscache
-*.sln.docstates
 
 ## Log files
 *.log

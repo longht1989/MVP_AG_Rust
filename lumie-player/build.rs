@@ -12,35 +12,35 @@ fn main() {
     println!("cargo:rerun-if-changed=libs/mpv.lib");
     println!("cargo:rerun-if-changed=assets/app.ico");
 
-    // Copy runtime DLLs and tools to the target output directory
+    // Copy runtime DLLs and tools once to the target profile directory (never into OUT_DIR)
+    let out_dir = env::var("OUT_DIR").map(PathBuf::from).ok();
     let profile = env::var("PROFILE").unwrap_or_else(|_| "debug".to_string());
-    let target_dir = Path::new(&manifest_dir)
-        .parent()
-        .unwrap()
-        .join("target")
-        .join(&profile);
+    let target_dir = out_dir
+        .as_deref()
+        .and_then(|p| p.ancestors().find(|a| a.file_name().is_some_and(|n| n == "build")))
+        .and_then(|b| b.parent())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(&manifest_dir).join("target").join(&profile));
 
-    // If target directory exists or will exist, ensure dependencies are copied
     let root_dir = Path::new(&manifest_dir).parent().unwrap();
-    let mpv_dll = root_dir.join("bin/publish/runtimes/win-x64/native/libmpv-2.dll");
-    let ffmpeg_exe = root_dir.join("bin/publish/ffmpeg.exe");
-    let ffprobe_exe = root_dir.join("bin/publish/ffprobe.exe");
+    let dist_windows_dir = root_dir.join("dist").join("windows");
 
-    let copy_file = |src: &Path, dst_name: &str| {
-        if src.exists() {
-            let out_dir = env::var("OUT_DIR").map(PathBuf::from).unwrap_or_default();
-            // Copy to OUT_DIR
-            let _ = fs::copy(src, out_dir.join(dst_name));
-            // Also copy to target directory if it exists
-            if target_dir.exists() {
-                let _ = fs::copy(src, target_dir.join(dst_name));
-            }
+    let copy_if_stale = |src: &Path, dst_name: &str| {
+        if !src.exists() || !target_dir.exists() {
+            return;
         }
+        let dst = target_dir.join(dst_name);
+        let src_len = fs::metadata(src).map(|m| m.len()).ok();
+        let dst_len = fs::metadata(&dst).map(|m| m.len()).ok();
+        if src_len.is_some() && src_len == dst_len {
+            return;
+        }
+        let _ = fs::copy(src, dst);
     };
 
-    copy_file(&mpv_dll, "libmpv-2.dll");
-    copy_file(&ffmpeg_exe, "ffmpeg.exe");
-    copy_file(&ffprobe_exe, "ffprobe.exe");
+    copy_if_stale(&dist_windows_dir.join("libmpv-2.dll"), "libmpv-2.dll");
+    copy_if_stale(&dist_windows_dir.join("ffmpeg.exe"), "ffmpeg.exe");
+    copy_if_stale(&dist_windows_dir.join("ffprobe.exe"), "ffprobe.exe");
 
     #[cfg(windows)]
     {
