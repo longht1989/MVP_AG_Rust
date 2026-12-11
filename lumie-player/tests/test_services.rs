@@ -3,6 +3,118 @@ use lumie_player::services::*;
 use lumie_player::utils::timecode::*;
 
 #[test]
+fn test_replay_and_frame_back_at_eof() {
+    use std::time::{Duration, Instant};
+
+    let mut player_a = MpvController::new().unwrap();
+    let mut player_b = MpvController::new().unwrap();
+    let coordinator = PlaybackCoordinator::new();
+    let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../test_samples/sample_C_noaudio.mkv");
+    player_a.load_file(sample.to_str().unwrap()).unwrap();
+
+    let wait_for = |player: &mut MpvController, ready: &dyn Fn(&MpvController) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            player.poll_events();
+            coordinator.check_loop_boundary(player).unwrap();
+            if ready(player) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "Playback timed out at {}", player.time_pos);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+
+    wait_for(&mut player_a, &|player| player.is_loaded);
+    let near_end = (player_a.duration - 0.25).max(0.0);
+    player_a.seek(near_end, true).unwrap();
+    player_a.play().unwrap();
+    wait_for(&mut player_a, &|player| player.is_ended);
+    let last_frame = player_a.time_pos;
+
+    coordinator.frame_step_backward(&mut player_a, &mut player_b).unwrap();
+    wait_for(&mut player_a, &|player| player.time_pos < last_frame && !player.is_ended);
+    assert!(player_a.is_paused);
+
+    player_a.play().unwrap();
+    wait_for(&mut player_a, &|player| player.is_ended);
+    coordinator.toggle_play_pause(&mut player_a, &mut player_b).unwrap();
+    wait_for(&mut player_a, &|player| {
+        !player.is_ended && !player.is_paused && player.time_pos > 0.0 && player.time_pos < 0.5
+    });
+}
+
+#[test]
+fn test_compare_toggle_pauses_and_realigns_video_b() {
+    use std::time::{Duration, Instant};
+
+    let mut player_a = MpvController::new().unwrap();
+    let mut player_b = MpvController::new().unwrap();
+    let mut coordinator = PlaybackCoordinator::new();
+    let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../test_samples/sample_C_noaudio.mkv");
+    for player in [&mut player_a, &mut player_b] {
+        player.pause().unwrap();
+        player.load_file(sample.to_str().unwrap()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !player.is_loaded {
+            assert!(Instant::now() < deadline, "Video failed to load");
+            std::thread::sleep(Duration::from_millis(5));
+            player.poll_events();
+        }
+    }
+
+    coordinator.offset_seconds = 0.5;
+    player_a.seek(2.0, true).unwrap();
+    player_a.play().unwrap();
+    coordinator.set_view_mode(ViewMode::Compare, &mut player_a, &mut player_b).unwrap();
+    assert!(!player_b.get_bool_property("pause").unwrap());
+
+    coordinator.set_view_mode(ViewMode::Single, &mut player_a, &mut player_b).unwrap();
+    assert!(player_b.get_bool_property("pause").unwrap());
+    assert!(!player_a.get_bool_property("pause").unwrap());
+
+    player_a.pause().unwrap();
+    player_a.seek(3.0, true).unwrap();
+    coordinator.set_view_mode(ViewMode::Compare, &mut player_a, &mut player_b).unwrap();
+    assert!(player_b.get_bool_property("pause").unwrap());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Ok(position) = player_b.get_double_property("time-pos") {
+            if (position - 2.5).abs() < 0.05 {
+                break;
+            }
+        }
+        assert!(Instant::now() < deadline, "Video B did not align to A minus the offset");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let initial = coordinator.auto_sync_seeks();
+    coordinator.seek(2.0, true, &mut player_a, &mut player_b).unwrap();
+    assert!((player_b.time_pos - 1.5).abs() < 0.001);
+    coordinator.frame_step_backward(&mut player_a, &mut player_b).unwrap();
+    assert_eq!(coordinator.auto_sync_seeks(), initial);
+
+    player_a.seek(2.0, true).unwrap();
+    player_b.seek(0.0, true).unwrap();
+    player_a.play().unwrap();
+    player_b.play().unwrap();
+    std::thread::sleep(Duration::from_millis(260));
+    coordinator.sync_tick(&mut player_a, &mut player_b);
+    assert_eq!(coordinator.auto_sync_seeks().drift_corrections, 1);
+    assert_eq!(coordinator.auto_sync_seeks().resumes, 0);
+    assert!((player_b.time_pos - 1.5).abs() < 0.001);
+
+    player_b.pause().unwrap();
+    std::thread::sleep(Duration::from_millis(260));
+    coordinator.sync_tick(&mut player_a, &mut player_b);
+    assert_eq!(coordinator.auto_sync_seeks().drift_corrections, 1);
+    assert_eq!(coordinator.auto_sync_seeks().resumes, 1);
+    assert!(!player_b.get_bool_property("pause").unwrap());
+}
+
+#[test]
 fn test_timecode_calculations() {
     assert_eq!(format_timecode(0.0), "00:00:00.000");
     assert_eq!(format_timecode(3661.5), "01:01:01.500");

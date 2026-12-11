@@ -10,9 +10,57 @@ pub struct WaveformAction {
     pub update_loop_range: Option<(Option<f64>, Option<f64>)>,
 }
 
+#[derive(Default)]
+pub struct WaveformBars {
+    target_bars: Option<usize>,
+    peaks: Vec<f32>,
+}
+
+impl WaveformBars {
+    pub fn invalidate(&mut self) {
+        self.target_bars = None;
+    }
+
+    fn for_width<'a>(&'a mut self, samples: &'a [f32], width: f32) -> &'a [f32] {
+        let target_bars = (width as usize).clamp(100, 1200);
+        if samples.len() <= target_bars {
+            return samples;
+        }
+        if self.target_bars != Some(target_bars) {
+            let chunk_size = samples.len().div_ceil(target_bars);
+            self.peaks.clear();
+            self.peaks.extend(samples.chunks(chunk_size).map(|chunk| {
+                chunk.iter().copied().fold(0.0f32, f32::max)
+            }));
+            self.target_bars = Some(target_bars);
+        }
+        &self.peaks
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WaveformBars;
+
+    #[test]
+    fn waveform_bars_reuse_width_and_refresh_after_source_change() {
+        let mut bars = WaveformBars::default();
+        let mut samples = vec![0.0; 400];
+        samples[3] = 0.8;
+        assert_eq!(bars.for_width(&samples, 100.0)[0], 0.8);
+        assert_eq!(bars.for_width(&samples, 100.9).len(), 100);
+        assert_eq!(bars.for_width(&samples, 200.0)[1], 0.8);
+        assert_eq!(bars.for_width(&samples, 400.0).as_ptr(), samples.as_ptr());
+        samples[3] = 0.5;
+        bars.invalidate();
+        assert_eq!(bars.for_width(&samples, 200.0)[1], 0.5);
+    }
+}
+
 pub fn render_waveform(
     ui: &mut Ui,
     waveform_data: &[f32],
+    bars: &mut WaveformBars,
     current_pos: f64,
     duration: f64,
     loop_start: Option<f64>,
@@ -164,19 +212,8 @@ pub fn render_waveform(
     let center_y = rect.center().y;
     let max_half_h = (rect.height() / 2.0) - 4.0;
 
-    let target_bars = (rect.width() as usize).clamp(100, 1200);
-    let (rendered_peaks, bar_count): (Vec<f32>, usize) = if waveform_data.len() > target_bars {
-        let chunk_size = (waveform_data.len() + target_bars - 1) / target_bars;
-        let mut downsampled = Vec::with_capacity(target_bars);
-        for chunk in waveform_data.chunks(chunk_size) {
-            let max_val = chunk.iter().copied().fold(0.0f32, f32::max);
-            downsampled.push(max_val);
-        }
-        let len = downsampled.len();
-        (downsampled, len)
-    } else {
-        (waveform_data.to_vec(), waveform_data.len())
-    };
+    let rendered_peaks = bars.for_width(waveform_data, rect.width());
+    let bar_count = rendered_peaks.len();
 
     let bar_width = (rect.width() / bar_count as f32).max(1.0);
 

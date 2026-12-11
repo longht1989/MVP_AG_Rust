@@ -80,10 +80,9 @@ MVP_AG_Rust/
 │   │   └── utils/              # Tiện ích timecode, format
 │   └── tests/                  # Bộ kiểm thử tự động (Unit & Integration tests)
 ├── dist/                       # Thư mục chứa gói phát hành Windows x64
-├── test_samples/               # Video mẫu phục vụ kiểm thử
-├── migration_plan_rust.md      # Lộ trình kỹ thuật chuyển đổi từ C# sang Rust
-├── ui_update.md                # Kế hoạch thiết kế UI Studio chuyên nghiệp
-└── update_bug.md               # Nhật ký cập nhật lỗi và tiến độ phát triển
+├── docs/
+│   └── archive/                # Kế hoạch cũ và nhật ký cập nhật
+└── test_samples/               # Video mẫu phục vụ kiểm thử
 ```
 
 ---

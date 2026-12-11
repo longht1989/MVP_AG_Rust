@@ -1,6 +1,6 @@
 use std::ptr;
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, CreateSolidBrush, InvalidateRect, SetWindowRgn};
+use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, CreateSolidBrush, DeleteObject, InvalidateRect, SetWindowRgn};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -16,10 +16,50 @@ pub struct VideoHost {
     last_rect_a: (i32, i32, i32, i32),
     last_rect_b: (i32, i32, i32, i32),
     last_rect_divider: (i32, i32, i32, i32),
+    clip_a: Option<(i32, i32, i32, i32)>,
+    clip_b: Option<(i32, i32, i32, i32)>,
 }
 
 unsafe impl Send for VideoHost {}
 unsafe impl Sync for VideoHost {}
+
+#[cfg(test)]
+mod clip_tests {
+    use super::*;
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::GetWindowRgnBox;
+
+    #[test]
+    fn clip_cache_tracks_successful_region_changes() {
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        let hwnd = unsafe {
+            CreateWindowExW(0, class.as_ptr(), ptr::null(), WS_POPUP,
+                0, 0, 100, 100, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null())
+        };
+        assert!(!hwnd.is_null());
+
+        let mut applied = None;
+        let mut bounds = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        VideoHost::update_clip(hwnd, &mut applied, Some((0, 0, 50, 100)));
+        VideoHost::update_clip(hwnd, &mut applied, Some((0, 0, 50, 100)));
+        let first = applied;
+        VideoHost::update_clip(hwnd, &mut applied, Some((0, 0, 80, 100)));
+        let changed = unsafe { GetWindowRgnBox(hwnd, &mut bounds) };
+        let right = bounds.right;
+        VideoHost::update_clip(hwnd, &mut applied, None);
+        let cleared = unsafe { GetWindowRgnBox(hwnd, &mut bounds) };
+        unsafe { DestroyWindow(hwnd) };
+
+        assert_eq!(first, Some((0, 0, 50, 100)));
+        assert_ne!(changed, 0);
+        assert_eq!(right, 80);
+        assert_eq!(cleared, 0);
+        assert_eq!(applied, None);
+
+        VideoHost::update_clip(ptr::null_mut(), &mut applied, Some((0, 0, 50, 100)));
+        assert_eq!(applied, None);
+    }
+}
 
 struct EnumParam {
     target_pid: u32,
@@ -210,6 +250,8 @@ impl VideoHost {
                 last_rect_a: (0, 0, 0, 0),
                 last_rect_b: (-10000, -10000, 1, 1),
                 last_rect_divider: (-10000, -10000, 1, 1),
+                clip_a: None,
+                clip_b: None,
             })
         }
     }
@@ -292,28 +334,47 @@ impl VideoHost {
     }
 
     pub fn set_clip_region_a(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) {
-        unsafe {
-            let rgn = CreateRectRgn(x1, y1, x2, y2);
-            SetWindowRgn(self.hwnd_a, rgn, 1);
-        }
+        Self::update_clip(self.hwnd_a, &mut self.clip_a, Some((x1, y1, x2, y2)));
     }
 
     pub fn set_clip_region_b(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) {
-        unsafe {
-            let rgn = CreateRectRgn(x1, y1, x2, y2);
-            SetWindowRgn(self.hwnd_b, rgn, 1);
-        }
+        Self::update_clip(self.hwnd_b, &mut self.clip_b, Some((x1, y1, x2, y2)));
     }
 
     pub fn clear_clip_a(&mut self) {
-        unsafe {
-            SetWindowRgn(self.hwnd_a, ptr::null_mut(), 1);
-        }
+        Self::update_clip(self.hwnd_a, &mut self.clip_a, None);
     }
 
     pub fn clear_clip_b(&mut self) {
+        Self::update_clip(self.hwnd_b, &mut self.clip_b, None);
+    }
+
+    fn update_clip(
+        hwnd: HWND,
+        applied: &mut Option<(i32, i32, i32, i32)>,
+        clip: Option<(i32, i32, i32, i32)>,
+    ) {
+        if *applied == clip {
+            return;
+        }
+
         unsafe {
-            SetWindowRgn(self.hwnd_b, ptr::null_mut(), 1);
+            let region = if let Some((x1, y1, x2, y2)) = clip {
+                let region = CreateRectRgn(x1, y1, x2, y2);
+                if region.is_null() {
+                    return;
+                }
+                region
+            } else {
+                ptr::null_mut()
+            };
+
+            // Windows owns the region only after SetWindowRgn succeeds.
+            if SetWindowRgn(hwnd, region, 1) != 0 {
+                *applied = clip;
+            } else if !region.is_null() {
+                DeleteObject(region);
+            }
         }
     }
 

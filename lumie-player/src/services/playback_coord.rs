@@ -20,6 +20,14 @@ pub enum LoopMode {
     Loop,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct AutoSyncSeeks {
+    /// Seek commands sent while B was playing to correct drift.
+    pub drift_corrections: u64,
+    /// Seek commands sent to align B before resuming it.
+    pub resumes: u64,
+}
+
 pub struct PlaybackCoordinator {
     pub mode: ViewMode,
     pub audio_source: AudioSource,
@@ -31,6 +39,7 @@ pub struct PlaybackCoordinator {
     pub loop_start: Option<f64>,
     pub loop_end: Option<f64>,
     last_sync_time: std::time::Instant,
+    auto_sync_seeks: AutoSyncSeeks,
 }
 
 impl PlaybackCoordinator {
@@ -46,19 +55,40 @@ impl PlaybackCoordinator {
             loop_start: None,
             loop_end: None,
             last_sync_time: std::time::Instant::now(),
+            auto_sync_seeks: AutoSyncSeeks::default(),
         }
     }
 
-    pub fn play(&self, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
-        let has_loop_ab = self.loop_start.is_some() && self.loop_end.is_some() && self.loop_end.unwrap() > self.loop_start.unwrap();
-        let lower = if has_loop_ab { self.loop_start.unwrap() } else { 0.0 };
-        let upper = if has_loop_ab { self.loop_end.unwrap() } else { player_a.duration };
-        let threshold = if has_loop_ab { 0.05 } else { (1.0 / if player_a.fps > 0.0 { player_a.fps } else { 30.0 }).max(0.08) };
+    pub fn auto_sync_seeks(&self) -> AutoSyncSeeks {
+        self.auto_sync_seeks
+    }
 
-        // Replay at EOF or boundary: when at end, seek both players to start (or loop A) and play
-        if player_a.is_ended || (upper > lower && player_a.time_pos >= upper - threshold) {
-            player_a.time_pos = lower;
-            player_a.is_ended = false;
+    pub fn set_view_mode(&mut self, mode: ViewMode, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        self.mode = mode;
+        if mode == ViewMode::Single {
+            player_b.pause()?;
+        }
+        self.apply_audio_routing(player_a, player_b)?;
+        self.align_video_b(player_a, player_b)
+    }
+
+    pub fn align_video_b(&self, player_a: &MpvController, player_b: &mut MpvController) -> Result<()> {
+        if self.mode != ViewMode::Compare || !player_a.is_loaded || !player_b.is_loaded {
+            return Ok(());
+        }
+
+        let target_b = player_a.time_pos - self.offset_seconds;
+        let in_range = (0.0..player_b.duration).contains(&target_b);
+        player_b.pause()?;
+        player_b.seek(target_b.clamp(0.0, player_b.duration.max(0.0)), true)?;
+        if in_range && !player_a.is_paused && !player_a.is_ended {
+            player_b.play()?;
+        }
+        Ok(())
+    }
+
+    pub fn play(&self, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
+        if let Some(lower) = self.replay_start(player_a) {
             player_a.seek(lower, true)?;
             if self.mode == ViewMode::Compare && player_b.is_loaded {
                 let target_b = (lower - self.offset_seconds).max(0.0);
@@ -92,13 +122,7 @@ impl PlaybackCoordinator {
     }
 
     pub fn toggle_play_pause(&self, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
-        let has_loop_ab = self.loop_start.is_some() && self.loop_end.is_some() && self.loop_end.unwrap() > self.loop_start.unwrap();
-        let lower = if has_loop_ab { self.loop_start.unwrap() } else { 0.0 };
-        let upper = if has_loop_ab { self.loop_end.unwrap() } else { player_a.duration };
-        let threshold = if has_loop_ab { 0.05 } else { (1.0 / if player_a.fps > 0.0 { player_a.fps } else { 30.0 }).max(0.08) };
-        let is_at_end = player_a.is_ended || (upper > lower && player_a.time_pos >= upper - threshold);
-
-        if is_at_end || player_a.is_paused {
+        if player_a.is_paused || self.replay_start(player_a).is_some() {
             self.play(player_a, player_b)
         } else {
             self.pause(player_a, player_b)
@@ -225,7 +249,7 @@ impl PlaybackCoordinator {
         }
 
         let target_b = player_a.time_pos - self.offset_seconds;
-        if target_b < 0.0 || target_b > player_b.duration {
+        if !(0.0..player_b.duration).contains(&target_b) {
             if !player_b.is_paused {
                 let _ = player_b.pause();
             }
@@ -233,6 +257,7 @@ impl PlaybackCoordinator {
         }
 
         if player_b.is_paused && !player_a.is_paused {
+            self.auto_sync_seeks.resumes += 1;
             let _ = player_b.seek(target_b, false);
             let _ = player_b.play();
             return;
@@ -241,35 +266,49 @@ impl PlaybackCoordinator {
         // If drift exceeds 60ms (0.06s), resync Player B
         let drift = (player_b.time_pos - target_b).abs();
         if drift > 0.06 {
+            self.auto_sync_seeks.drift_corrections += 1;
             let _ = player_b.seek(target_b, false);
         }
     }
 
-    /// Check A-B loop boundaries and loop mode on Player A position change
-    pub fn check_loop_boundary(&self, player_a: &mut MpvController) -> Result<()> {
-        let has_loop_ab = self.loop_start.is_some() && self.loop_end.is_some() && self.loop_end.unwrap() > self.loop_start.unwrap();
-        let lower = if has_loop_ab { self.loop_start.unwrap() } else { 0.0 };
-        let upper = if has_loop_ab { self.loop_end.unwrap() } else { player_a.duration };
+    fn loop_bounds(&self) -> Option<(f64, f64)> {
+        self.loop_start.zip(self.loop_end).filter(|(start, end)| start < end)
+    }
 
-        if upper > lower && player_a.is_loaded {
-            let threshold = if has_loop_ab { 0.05 } else { (1.0 / if player_a.fps > 0.0 { player_a.fps } else { 30.0 }).max(0.08) };
-            if player_a.time_pos >= upper - threshold {
+    fn replay_start(&self, player: &MpvController) -> Option<f64> {
+        if let Some((start, end)) = self.loop_bounds() {
+            (player.is_ended || player.time_pos >= end - 0.05).then_some(start)
+        } else {
+            player.is_ended.then_some(0.0)
+        }
+    }
+
+    /// Let mpv hold the last decoded frame at EOF. Only seek for an explicit A-B boundary or replay.
+    pub fn check_loop_boundary(&self, player_a: &mut MpvController) -> Result<()> {
+        if !player_a.is_loaded {
+            return Ok(());
+        }
+
+        if player_a.is_ended {
+            if self.loop_mode == LoopMode::Loop {
+                let start = self.loop_bounds().map_or(0.0, |(start, _)| start);
+                player_a.seek(start, true)?;
+                player_a.play()?;
+            }
+        } else if let Some((start, end)) = self.loop_bounds() {
+            if !player_a.is_paused && player_a.time_pos >= end - 0.05 {
                 match self.loop_mode {
-                    LoopMode::Loop => {
-                        player_a.time_pos = lower;
-                        player_a.seek(lower, true)?;
-                        player_a.play()?;
-                    }
+                    LoopMode::Loop => player_a.seek(start, true)?,
                     LoopMode::Once => {
                         player_a.pause()?;
-                        player_a.time_pos = upper;
-                        player_a.seek(upper, true)?;
+                        player_a.seek(end, true)?;
                     }
                 }
             }
         }
         Ok(())
     }
+
 
     pub fn clear_loop(&mut self) {
         self.loop_start = None;

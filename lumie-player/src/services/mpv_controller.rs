@@ -29,6 +29,7 @@ impl MpvController {
             }
 
             set_str_property(handle, "keep-open", "always")?;
+            set_str_property(handle, "keep-open-pause", "yes")?;
             set_str_property(handle, "hwdec", "auto-safe")?;
             set_str_property(handle, "vo", "null")?;
             set_str_property(handle, "osd-bar", "no")?;
@@ -334,10 +335,7 @@ impl MpvController {
                             }
                             "eof-reached" => {
                                 if prop.format == mpv_format_MPV_FORMAT_FLAG && !prop.data.is_null() {
-                                    let eof = *(prop.data as *const i32) != 0;
-                                    if eof {
-                                        self.is_ended = true;
-                                    }
+                                    self.is_ended = *(prop.data as *const i32) != 0;
                                 }
                             }
                             _ => {}

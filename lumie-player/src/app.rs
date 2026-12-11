@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 use crossbeam_channel::{unbounded, Receiver, Sender};
 use eframe::egui;
 use tokio::runtime::Runtime;
@@ -17,7 +17,7 @@ use crate::utils::timecode::format_timecode;
 pub enum AsyncEvent {
     MetadataLoadedA(MediaMetadata),
     MetadataLoadedB(MediaMetadata),
-    WaveformLoaded(Vec<f32>),
+    WaveformLoaded { path: String, peaks: Vec<f32> },
     PlaylistItemMetadataLoaded { path: String, metadata: MediaMetadata },
     WatchedFolderSync { added: Vec<std::path::PathBuf>, removed: Vec<std::path::PathBuf> },
 }
@@ -74,6 +74,9 @@ pub struct LumieApp {
     coordinator: PlaybackCoordinator,
     ffmpeg_svc: Arc<FfmpegService>,
     waveform_svc: Arc<WaveformService>,
+    waveform_path: Option<String>,
+    waveform_pending: HashSet<String>,
+    waveform_bars: waveform_widget::WaveformBars,
     settings_svc: SettingsService,
     hotkey_mgr: HotkeyManager,
     tokio_rt: Runtime,
@@ -127,6 +130,9 @@ impl LumieApp {
             coordinator,
             ffmpeg_svc,
             waveform_svc,
+            waveform_path: None,
+            waveform_pending: HashSet::new(),
+            waveform_bars: waveform_widget::WaveformBars::default(),
             settings_svc,
             hotkey_mgr,
             tokio_rt,
@@ -261,7 +267,6 @@ impl LumieApp {
             }
         });
 
-        self.update_active_waveform();
     }
 
     pub fn load_video_b(&mut self, path: &str) {
@@ -271,9 +276,10 @@ impl LumieApp {
 
         let item = MediaItem::new(path);
         self.state.file_b = Some(item.clone());
+        let _ = self.player_b.pause();
         let _ = self.player_b.load_file(path);
         self.state.is_compare_mode = true;
-        self.coordinator.mode = ViewMode::Compare;
+        let _ = self.coordinator.set_view_mode(ViewMode::Compare, &mut self.player_a, &mut self.player_b);
         self.state.status_message = format!("Compare mode active: Video B is {}", item.file_name);
 
         if !self.state.playlist.iter().any(|p| p.file_path.eq_ignore_ascii_case(path)) {
@@ -291,29 +297,39 @@ impl LumieApp {
             }
         });
 
-        if self.coordinator.audio_source == AudioSource::VideoB {
-            self.update_active_waveform();
-        }
     }
 
-    pub fn update_active_waveform(&mut self) {
-        let target_path = if self.coordinator.audio_source == AudioSource::VideoB {
-            self.state.file_b.as_ref().map(|f| f.file_path.clone())
+    fn update_active_waveform(&mut self, ctx: &egui::Context) {
+        let target_file = if self.coordinator.audio_source == AudioSource::VideoB
+            && self.state.is_compare_mode
+        {
+            self.state.file_b.as_ref()
         } else {
-            self.state.file_a.as_ref().map(|f| f.file_path.clone())
+            self.state.file_a.as_ref()
         };
-
-        if let Some(path) = target_path {
-            self.state.waveform_data.clear();
-            let wf_svc = self.waveform_svc.clone();
-            let tx = self.async_tx.clone();
-            let p_buf = std::path::PathBuf::from(path);
-            self.tokio_rt.spawn(async move {
-                if let Ok(peaks) = wf_svc.get_waveform(p_buf).await {
-                    let _ = tx.send(AsyncEvent::WaveformLoaded(peaks));
-                }
-            });
+        let target_path = target_file.map(|file| file.file_path.as_str());
+        if self.waveform_path.as_deref() == target_path {
+            return;
         }
+
+        self.waveform_path = target_path.map(str::to_owned);
+        self.state.waveform_data.clear();
+        self.waveform_bars.invalidate();
+        let Some(path) = self.waveform_path.clone() else {
+            return;
+        };
+        if !self.waveform_pending.insert(path.clone()) {
+            return;
+        }
+        let wf_svc = self.waveform_svc.clone();
+        let tx = self.async_tx.clone();
+        let ctx = ctx.clone();
+        self.tokio_rt.spawn(async move {
+            let peaks = wf_svc.get_waveform(&path).await.unwrap_or_default();
+            if tx.send(AsyncEvent::WaveformLoaded { path, peaks }).is_ok() {
+                ctx.request_repaint();
+            }
+        });
     }
 
     fn save_playlist_to_settings(&mut self) {
@@ -631,10 +647,15 @@ impl LumieApp {
 
 impl eframe::App for LumieApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let compare_ready = self.player_a.is_loaded && self.player_b.is_loaded;
         self.player_a.poll_events();
         self.player_b.poll_events();
 
-        self.coordinator.sync_tick(&mut self.player_a, &mut self.player_b);
+        if !compare_ready && self.player_a.is_loaded && self.player_b.is_loaded {
+            let _ = self.coordinator.align_video_b(&self.player_a, &mut self.player_b);
+        } else {
+            self.coordinator.sync_tick(&mut self.player_a, &mut self.player_b);
+        }
         let _ = self.coordinator.check_loop_boundary(&mut self.player_a);
 
         while let Ok(ev) = self.async_rx.try_recv() {
@@ -657,8 +678,12 @@ impl eframe::App for LumieApp {
                         f.metadata = Some(meta);
                     }
                 }
-                AsyncEvent::WaveformLoaded(peaks) => {
-                    self.state.waveform_data = peaks;
+                AsyncEvent::WaveformLoaded { path, peaks } => {
+                    self.waveform_pending.remove(&path);
+                    if self.waveform_path.as_deref() == Some(path.as_str()) {
+                        self.state.waveform_data = peaks;
+                        self.waveform_bars.invalidate();
+                    }
                 }
                 AsyncEvent::PlaylistItemMetadataLoaded { path, metadata } => {
                     if let Some(item) = self.state.playlist.iter_mut().find(|i| i.file_path == path) {
@@ -837,8 +862,8 @@ impl eframe::App for LumieApp {
             }
             if toolbar_action.toggle_compare {
                 self.state.is_compare_mode = !self.state.is_compare_mode;
-                self.coordinator.mode = if self.state.is_compare_mode { ViewMode::Compare } else { ViewMode::Single };
-                let _ = self.coordinator.apply_audio_routing(&mut self.player_a, &mut self.player_b);
+                let mode = if self.state.is_compare_mode { ViewMode::Compare } else { ViewMode::Single };
+                let _ = self.coordinator.set_view_mode(mode, &mut self.player_a, &mut self.player_b);
             }
             if let Some(layout) = toolbar_action.set_compare_layout {
                 self.state.compare_layout = layout;
@@ -876,7 +901,6 @@ impl eframe::App for LumieApp {
 
                 if let Some(src) = compare_action.set_audio_source {
                     let _ = self.coordinator.set_audio_source(src, &mut self.player_a, &mut self.player_b);
-                    self.update_active_waveform();
                 }
                 if let Some(delta) = compare_action.adjust_offset {
                     let new_off = self.coordinator.offset_seconds + delta;
@@ -891,9 +915,11 @@ impl eframe::App for LumieApp {
         // Bottom Panel: Waveform + Timeline + Status Bar
         egui::TopBottomPanel::bottom("bottom_controls").show(ctx, |ui| {
             if self.state.is_waveform_visible {
+                self.update_active_waveform(ctx);
                 let wf_action = render_waveform(
                     ui,
                     &self.state.waveform_data,
+                    &mut self.waveform_bars,
                     self.player_a.time_pos,
                     self.player_a.duration,
                     self.coordinator.loop_start,
