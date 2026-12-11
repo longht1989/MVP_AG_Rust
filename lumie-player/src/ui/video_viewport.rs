@@ -158,7 +158,7 @@ pub fn render_video_viewport(
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            "📂 No Video Loaded\nClick 'Open Video A' or Drag & Drop a video file here",
+            "📂 No Video Loaded\nClick 'Open A' or Drag & Drop a video file here",
             egui::FontId::proportional(16.0),
             MONOKAI_MUTED,
         );

@@ -1,5 +1,6 @@
 pub mod about_dialog;
 pub mod compare_controls;
+mod controls;
 pub mod hotkey_dialog;
 pub mod metadata_dialog;
 pub mod playlist_panel;

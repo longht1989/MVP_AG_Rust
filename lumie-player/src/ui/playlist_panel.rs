@@ -1,6 +1,7 @@
 use egui::{Color32, RichText, ScrollArea, Ui};
 use crate::models::MediaItem;
 use crate::ui::theme::*;
+use super::controls::{control_button, folder_button};
 
 pub struct PlaylistAction {
     pub add_files: bool,
@@ -37,10 +38,10 @@ pub fn render_playlist_panel(
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("Playlist ({})", playlist.len())).strong().size(13.0).color(MONOKAI_FG));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(RichText::new("+ Files").color(MONOKAI_CYAN).strong()).on_hover_text("Add individual video files").clicked() {
+                if ui.add(control_button(RichText::new("+ Files").color(MONOKAI_CYAN).strong())).on_hover_text("Add individual video files").clicked() {
                     action.add_files = true;
                 }
-                if ui.button(RichText::new("+ Folder").color(MONOKAI_GREEN).strong()).on_hover_text("Import folder (Auto-sync newest first)").clicked() {
+                if folder_button(ui, "Load Folder").on_hover_text("Import folder (Auto-sync newest first)").clicked() {
                     action.add_folder = true;
                 }
             });
@@ -87,7 +88,7 @@ pub fn render_playlist_panel(
         ScrollArea::vertical().show(ui, |ui| {
             if playlist.is_empty() {
                 ui.centered_and_justified(|ui| {
-                    ui.label(RichText::new("Playlist is empty\nClick '+ Folder', '+ Files' or drag & drop videos here").color(MONOKAI_MUTED));
+                    ui.label(RichText::new("Playlist is empty\nClick 'Load Folder', '+ Files' or drag & drop videos here").color(MONOKAI_MUTED));
                 });
                 return;
             }

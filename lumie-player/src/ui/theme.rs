@@ -15,6 +15,13 @@ pub const MONOKAI_PINK: Color32 = Color32::from_rgb(249, 38, 114);      // #f926
 pub const MONOKAI_ORANGE: Color32 = Color32::from_rgb(253, 151, 31);    // #fd971f Constants / Warnings
 pub const MONOKAI_PURPLE: Color32 = Color32::from_rgb(174, 129, 255);   // #ae81ff Numbers / Keys
 
+pub(super) const CONTROL_RADIUS: u8 = 6;
+pub(super) const CONTROL_HEIGHT: f32 = 26.0;
+pub(super) const ICON_SIZE: f32 = 14.0;
+pub(super) const ICON_GAP: f32 = 6.0;
+pub(super) const CONTROL_TEXT_SIZE: f32 = 14.0;
+pub(super) const BRAND_TEXT_SIZE: f32 = 15.0;
+
 pub fn setup_monokai_theme(ctx: &egui::Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = MONOKAI_PANEL;
@@ -30,19 +37,19 @@ pub fn setup_monokai_theme(ctx: &egui::Context) {
     visuals.widgets.inactive.weak_bg_fill = MONOKAI_HIGHLIGHT;
     visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_FG);
     visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_BORDER);
-    visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(4);
+    visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
 
     visuals.widgets.hovered.bg_fill = Color32::from_rgb(78, 77, 64);
     visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(78, 77, 64);
     visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_FG);
     visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_CYAN);
-    visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(4);
+    visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
 
     visuals.widgets.active.bg_fill = MONOKAI_CYAN;
     visuals.widgets.active.weak_bg_fill = MONOKAI_CYAN;
     visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_BG);
     visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_CYAN);
-    visuals.widgets.active.corner_radius = egui::CornerRadius::same(4);
+    visuals.widgets.active.corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
 
     visuals.widgets.noninteractive.bg_fill = MONOKAI_PANEL;
     visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_FG);
