@@ -240,30 +240,30 @@ pub fn render_waveform(
                     Pos2::new(end_x, rect.bottom()),
                 );
                 painter.rect_filled(loop_rect, 0.0, Color32::from_rgba_unmultiplied(230, 219, 116, 45));
-                painter.line_segment([Pos2::new(start_x, rect.top()), Pos2::new(start_x, rect.bottom())], Stroke::new(2.0f32, MONOKAI_YELLOW));
-                painter.line_segment([Pos2::new(end_x, rect.top()), Pos2::new(end_x, rect.bottom())], Stroke::new(2.0f32, MONOKAI_YELLOW));
+                painter.line_segment([Pos2::new(start_x, rect.top()), Pos2::new(start_x, rect.bottom())], Stroke::new(2.0f32, MONOKAI_GREEN));
+                painter.line_segment([Pos2::new(end_x, rect.top()), Pos2::new(end_x, rect.bottom())], Stroke::new(2.0f32, MONOKAI_GREEN));
 
                 // Mark In "A" Badge
                 let badge_a_rect = Rect::from_min_size(Pos2::new(start_x - 11.0, rect.top() + 2.0), Vec2::new(10.0, 11.0));
-                painter.rect_filled(badge_a_rect, 2.0, MONOKAI_YELLOW);
+                painter.rect_filled(badge_a_rect, 0.0, MONOKAI_GREEN);
                 painter.text(badge_a_rect.center(), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(8.5), MONOKAI_BG);
 
                 // Mark Out "B" Badge
                 let badge_b_rect = Rect::from_min_size(Pos2::new(end_x + 1.0, rect.top() + 2.0), Vec2::new(10.0, 11.0));
-                painter.rect_filled(badge_b_rect, 2.0, MONOKAI_YELLOW);
+                painter.rect_filled(badge_b_rect, 0.0, MONOKAI_GREEN);
                 painter.text(badge_b_rect.center(), egui::Align2::CENTER_CENTER, "B", egui::FontId::proportional(8.5), MONOKAI_BG);
             }
         } else if let Some(start) = loop_start {
             let start_x = rect.left() + ((start / duration).clamp(0.0, 1.0) as f32 * rect.width());
-            painter.line_segment([Pos2::new(start_x, rect.top()), Pos2::new(start_x, rect.bottom())], Stroke::new(2.0f32, MONOKAI_YELLOW));
+            painter.line_segment([Pos2::new(start_x, rect.top()), Pos2::new(start_x, rect.bottom())], Stroke::new(2.0f32, MONOKAI_GREEN));
             let badge_a_rect = Rect::from_min_size(Pos2::new(start_x - 11.0, rect.top() + 2.0), Vec2::new(10.0, 11.0));
-            painter.rect_filled(badge_a_rect, 2.0, MONOKAI_YELLOW);
+            painter.rect_filled(badge_a_rect, 0.0, MONOKAI_GREEN);
             painter.text(badge_a_rect.center(), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(8.5), MONOKAI_BG);
         } else if let Some(end) = loop_end {
             let end_x = rect.left() + ((end / duration).clamp(0.0, 1.0) as f32 * rect.width());
-            painter.line_segment([Pos2::new(end_x, rect.top()), Pos2::new(end_x, rect.bottom())], Stroke::new(2.0f32, MONOKAI_YELLOW));
+            painter.line_segment([Pos2::new(end_x, rect.top()), Pos2::new(end_x, rect.bottom())], Stroke::new(2.0f32, MONOKAI_GREEN));
             let badge_b_rect = Rect::from_min_size(Pos2::new(end_x + 1.0, rect.top() + 2.0), Vec2::new(10.0, 11.0));
-            painter.rect_filled(badge_b_rect, 2.0, MONOKAI_YELLOW);
+            painter.rect_filled(badge_b_rect, 0.0, MONOKAI_GREEN);
             painter.text(badge_b_rect.center(), egui::Align2::CENTER_CENTER, "B", egui::FontId::proportional(8.5), MONOKAI_BG);
         }
     }

@@ -13,7 +13,7 @@ pub fn render_about_dialog(
 
     let draw_content = |ui: &mut egui::Ui, is_open: &mut bool| {
         ui.horizontal(|ui| {
-            ui.heading(RichText::new("About LumiePlayer").strong().color(MONOKAI_CYAN));
+            ui.heading(RichText::new("About LumiePlayer").strong().color(MONOKAI_GREEN));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add(control_button("Close")).on_hover_text("Close [Esc]").clicked() {
                     *is_open = false;
@@ -60,7 +60,7 @@ pub fn render_about_dialog(
             .corner_radius(4.0)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Tích hợp Windows 'Open with' (Chuột phải file video):").strong().color(MONOKAI_CYAN));
+                    ui.label(RichText::new("Tích hợp Windows 'Open with' (Chuột phải file video):").strong().color(MONOKAI_GREEN));
                     let (badge_txt, badge_col) = if ow_status.is_registered && ow_status.matches_current_exe {
                         ("Đã đăng ký", MONOKAI_GREEN)
                     } else if ow_status.is_registered {
@@ -113,7 +113,7 @@ pub fn render_about_dialog(
                 .show(ui, |ui| {
                     // Header
                     ui.label(RichText::new("Thành phần").strong().color(MONOKAI_FG));
-                    ui.label(RichText::new("Giấy phép (License)").strong().color(MONOKAI_CYAN));
+                    ui.label(RichText::new("Giấy phép (License)").strong().color(MONOKAI_GREEN));
                     ui.label(RichText::new("Mô tả sử dụng").strong().color(MONOKAI_FG));
                     ui.end_row();
 
@@ -139,7 +139,7 @@ pub fn render_about_dialog(
 
                     for (name, lic, desc) in licenses {
                         ui.label(RichText::new(name).strong().color(MONOKAI_FG));
-                        ui.label(RichText::new(lic).color(MONOKAI_CYAN));
+                        ui.label(RichText::new(lic).color(MONOKAI_GREEN));
                         ui.label(RichText::new(desc).color(MONOKAI_MUTED));
                         ui.end_row();
                     }

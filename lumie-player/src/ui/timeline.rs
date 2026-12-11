@@ -357,57 +357,57 @@ pub fn render_timeline(
                         Pos2::new(start_x, track_y - 2.0),
                         Pos2::new(end_x, track_y + track_h + 2.0),
                     );
-                    painter.rect_filled(loop_rect, 2.0, MONOKAI_YELLOW.gamma_multiply(0.36));
+                    painter.rect_filled(loop_rect, 2.0, MONOKAI_GREEN.gamma_multiply(0.36));
 
                     // Top & bottom bounding lines for the active loop region
-                    painter.line_segment([Pos2::new(start_x, track_y - 2.0), Pos2::new(end_x, track_y - 2.0)], Stroke::new(1.5_f32, MONOKAI_YELLOW));
-                    painter.line_segment([Pos2::new(start_x, track_y + track_h + 2.0), Pos2::new(end_x, track_y + track_h + 2.0)], Stroke::new(1.5_f32, MONOKAI_YELLOW));
+                    painter.line_segment([Pos2::new(start_x, track_y - 2.0), Pos2::new(end_x, track_y - 2.0)], Stroke::new(1.5_f32, MONOKAI_GREEN));
+                    painter.line_segment([Pos2::new(start_x, track_y + track_h + 2.0), Pos2::new(end_x, track_y + track_h + 2.0)], Stroke::new(1.5_f32, MONOKAI_GREEN));
 
                     // Mark In (A) vertical bracket and flag
                     let mark_a_top = track_y - 8.0;
                     let mark_a_bot = track_y + track_h + 6.0;
-                    painter.line_segment([Pos2::new(start_x, mark_a_top), Pos2::new(start_x, mark_a_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
-                    painter.line_segment([Pos2::new(start_x, mark_a_top), Pos2::new(start_x + 5.0, mark_a_top)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
-                    painter.line_segment([Pos2::new(start_x, mark_a_bot), Pos2::new(start_x + 5.0, mark_a_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+                    painter.line_segment([Pos2::new(start_x, mark_a_top), Pos2::new(start_x, mark_a_bot)], Stroke::new(2.5_f32, MONOKAI_GREEN));
+                    painter.line_segment([Pos2::new(start_x, mark_a_top), Pos2::new(start_x + 5.0, mark_a_top)], Stroke::new(2.5_f32, MONOKAI_GREEN));
+                    painter.line_segment([Pos2::new(start_x, mark_a_bot), Pos2::new(start_x + 5.0, mark_a_bot)], Stroke::new(2.5_f32, MONOKAI_GREEN));
 
                     // Mark In "A" Badge
                     let badge_a_rect = Rect::from_min_size(Pos2::new(start_x - 11.0, mark_a_top - 1.0), Vec2::new(10.0, 11.0));
-                    painter.rect_filled(badge_a_rect, 2.0, MONOKAI_YELLOW);
+                    painter.rect_filled(badge_a_rect, 0.0, MONOKAI_GREEN);
                     painter.text(badge_a_rect.center(), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(8.5), MONOKAI_BG);
 
                     // Mark Out (B) vertical bracket and flag
                     let mark_b_top = track_y - 8.0;
                     let mark_b_bot = track_y + track_h + 6.0;
-                    painter.line_segment([Pos2::new(end_x, mark_b_top), Pos2::new(end_x, mark_b_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
-                    painter.line_segment([Pos2::new(end_x, mark_b_top), Pos2::new(end_x - 5.0, mark_b_top)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
-                    painter.line_segment([Pos2::new(end_x, mark_b_bot), Pos2::new(end_x - 5.0, mark_b_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+                    painter.line_segment([Pos2::new(end_x, mark_b_top), Pos2::new(end_x, mark_b_bot)], Stroke::new(2.5_f32, MONOKAI_GREEN));
+                    painter.line_segment([Pos2::new(end_x, mark_b_top), Pos2::new(end_x - 5.0, mark_b_top)], Stroke::new(2.5_f32, MONOKAI_GREEN));
+                    painter.line_segment([Pos2::new(end_x, mark_b_bot), Pos2::new(end_x - 5.0, mark_b_bot)], Stroke::new(2.5_f32, MONOKAI_GREEN));
 
                     // Mark Out "B" Badge
                     let badge_b_rect = Rect::from_min_size(Pos2::new(end_x + 1.0, mark_b_top - 1.0), Vec2::new(10.0, 11.0));
-                    painter.rect_filled(badge_b_rect, 2.0, MONOKAI_YELLOW);
+                    painter.rect_filled(badge_b_rect, 0.0, MONOKAI_GREEN);
                     painter.text(badge_b_rect.center(), egui::Align2::CENTER_CENTER, "B", egui::FontId::proportional(8.5), MONOKAI_BG);
                 }
             } else if let Some(start) = loop_start {
                 let start_x = rect.left() + ((start / duration).clamp(0.0, 1.0) as f32 * rect.width());
                 let mark_a_top = track_y - 8.0;
                 let mark_a_bot = track_y + track_h + 6.0;
-                painter.line_segment([Pos2::new(start_x, mark_a_top), Pos2::new(start_x, mark_a_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
-                painter.line_segment([Pos2::new(start_x, mark_a_top), Pos2::new(start_x + 5.0, mark_a_top)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
-                painter.line_segment([Pos2::new(start_x, mark_a_bot), Pos2::new(start_x + 5.0, mark_a_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+                painter.line_segment([Pos2::new(start_x, mark_a_top), Pos2::new(start_x, mark_a_bot)], Stroke::new(2.5_f32, MONOKAI_GREEN));
+                painter.line_segment([Pos2::new(start_x, mark_a_top), Pos2::new(start_x + 5.0, mark_a_top)], Stroke::new(2.5_f32, MONOKAI_GREEN));
+                painter.line_segment([Pos2::new(start_x, mark_a_bot), Pos2::new(start_x + 5.0, mark_a_bot)], Stroke::new(2.5_f32, MONOKAI_GREEN));
 
                 let badge_a_rect = Rect::from_min_size(Pos2::new(start_x - 11.0, mark_a_top - 1.0), Vec2::new(10.0, 11.0));
-                painter.rect_filled(badge_a_rect, 2.0, MONOKAI_YELLOW);
+                painter.rect_filled(badge_a_rect, 0.0, MONOKAI_GREEN);
                 painter.text(badge_a_rect.center(), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(8.5), MONOKAI_BG);
             } else if let Some(end) = loop_end {
                 let end_x = rect.left() + ((end / duration).clamp(0.0, 1.0) as f32 * rect.width());
                 let mark_b_top = track_y - 8.0;
                 let mark_b_bot = track_y + track_h + 6.0;
-                painter.line_segment([Pos2::new(end_x, mark_b_top), Pos2::new(end_x, mark_b_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
-                painter.line_segment([Pos2::new(end_x, mark_b_top), Pos2::new(end_x - 5.0, mark_b_top)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
-                painter.line_segment([Pos2::new(end_x, mark_b_bot), Pos2::new(end_x - 5.0, mark_b_bot)], Stroke::new(2.5_f32, MONOKAI_YELLOW));
+                painter.line_segment([Pos2::new(end_x, mark_b_top), Pos2::new(end_x, mark_b_bot)], Stroke::new(2.5_f32, MONOKAI_GREEN));
+                painter.line_segment([Pos2::new(end_x, mark_b_top), Pos2::new(end_x - 5.0, mark_b_top)], Stroke::new(2.5_f32, MONOKAI_GREEN));
+                painter.line_segment([Pos2::new(end_x, mark_b_bot), Pos2::new(end_x - 5.0, mark_b_bot)], Stroke::new(2.5_f32, MONOKAI_GREEN));
 
                 let badge_b_rect = Rect::from_min_size(Pos2::new(end_x + 1.0, mark_b_top - 1.0), Vec2::new(10.0, 11.0));
-                painter.rect_filled(badge_b_rect, 2.0, MONOKAI_YELLOW);
+                painter.rect_filled(badge_b_rect, 0.0, MONOKAI_GREEN);
                 painter.text(badge_b_rect.center(), egui::Align2::CENTER_CENTER, "B", egui::FontId::proportional(8.5), MONOKAI_BG);
             }
         }
@@ -415,9 +415,9 @@ pub fn render_timeline(
         // Playhead Cap (Monokai Cyan) + Vertical Guide Line + Adjacent Current Time Badge
         draw_playhead_cap(&painter, played_x, rect.top(), track_y + track_h + 7.0, MONOKAI_GREEN);
 
-        painter.rect_filled(badge_rect, 3.0, Color32::from_rgba_unmultiplied(39, 40, 34, 240));
-        painter.rect_filled(badge_rect, 3.0, MONOKAI_WINDOW);
-        painter.rect_stroke(badge_rect, 3.0, Stroke::new(1.0_f32, MONOKAI_GREEN), egui::StrokeKind::Inside);
+        painter.rect_filled(badge_rect, 0.0, Color32::from_rgba_unmultiplied(39, 40, 34, 240));
+        painter.rect_filled(badge_rect, 0.0, MONOKAI_WINDOW);
+        painter.rect_stroke(badge_rect, 0.0, Stroke::new(1.0_f32, MONOKAI_GREEN), egui::StrokeKind::Inside);
         painter.text(
             badge_rect.center(),
             egui::Align2::CENTER_CENTER,

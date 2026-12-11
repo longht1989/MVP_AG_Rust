@@ -63,7 +63,7 @@ pub fn render_playback_controls(
             ("B", playback.loop_end, "Set loop B", actions::SET_LOOP_B),
         ] {
             let color = if timestamp.is_some() {
-                MONOKAI_YELLOW
+                MONOKAI_GREEN
             } else {
                 MONOKAI_FG
             };
@@ -192,6 +192,7 @@ pub fn render_playback_controls(
             }
             ui.scope(|ui| {
                 ui.spacing_mut().slider_width = 80.0;
+                ui.visuals_mut().selection.bg_fill = MONOKAI_GREEN.gamma_multiply(0.65);
                 let mut volume = playback.master_volume;
                 if ui
                     .add(
@@ -247,7 +248,13 @@ mod tests {
                 .shapes
                 .iter()
                 .find_map(|shape| match &shape.shape {
-                    Shape::Circle(circle) if circle.fill == MONOKAI_GREEN => Some(circle.center),
+                    Shape::Rect(button)
+                        if button.fill == MONOKAI_GREEN
+                            && button.rect.size() == vec2(32.0, CONTROL_ROW_HEIGHT) =>
+                    {
+                        assert_eq!(button.corner_radius, egui::CornerRadius::ZERO);
+                        Some(button.rect.center())
+                    }
                     _ => None,
                 })
                 .expect("visible Play button");

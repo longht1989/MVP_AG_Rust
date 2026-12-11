@@ -187,14 +187,16 @@ impl VideoHost {
                 ptr::null(),
             );
 
-            // Register dedicated divider overlay class (Monokai Cyan #66D9EF => COLORREF 0x00EFD966)
+            // Register a dedicated divider with the same accent as the timeline.
             let div_class_name: Vec<u16> = "LumieDividerClass\0".encode_utf16().collect();
             let mut wc_div: WNDCLASSEXW = std::mem::zeroed();
             wc_div.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
             wc_div.style = CS_HREDRAW | CS_VREDRAW;
             wc_div.lpfnWndProc = Some(divider_wnd_proc);
             wc_div.hInstance = hinstance;
-            wc_div.hbrBackground = CreateSolidBrush(0x00EFD966);
+            let accent = crate::ui::theme::MONOKAI_GREEN;
+            let divider_color = u32::from_le_bytes([accent.r(), accent.g(), accent.b(), 0]);
+            wc_div.hbrBackground = CreateSolidBrush(divider_color);
             wc_div.lpszClassName = div_class_name.as_ptr();
             RegisterClassExW(&wc_div);
 

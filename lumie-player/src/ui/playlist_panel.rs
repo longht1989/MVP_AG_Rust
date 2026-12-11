@@ -1,14 +1,16 @@
-use egui::{Align, Layout, Rect, RichText, ScrollArea, Stroke, StrokeKind, Ui, vec2};
+use egui::{Align, Color32, Layout, RichText, ScrollArea, Ui, vec2};
 
 use crate::models::MediaItem;
+use crate::models::media_item::same_media_path;
 
-use super::controls::{folder_button, icon_button, labeled_icon_button};
+use super::controls::{control_button, folder_button, icon_button, labeled_icon_button};
 use super::icons::Icon;
 use super::theme::*;
 
 const ROW_HEIGHT: f32 = 30.0;
 const DURATION_WIDTH: f32 = 62.0;
 const REMOVE_WIDTH: f32 = 26.0;
+const SELECTED_LIME: Color32 = Color32::from_rgb(209, 241, 129);
 
 #[derive(Default)]
 pub struct PlaylistAction {
@@ -29,14 +31,14 @@ pub struct PlaylistActive<'a> {
 }
 
 impl PlaylistActive<'_> {
-    fn role(&self, path: &str) -> Option<(&'static str, egui::Color32)> {
+    fn role(&self, path: &str) -> Option<&'static str> {
         let matches = |candidate: Option<&str>| {
-            candidate.is_some_and(|active| active.eq_ignore_ascii_case(path))
+            candidate.is_some_and(|active| same_media_path(active, path))
         };
         match (matches(self.video_a), matches(self.video_b)) {
-            (true, true) => Some(("A+B", MONOKAI_GREEN)),
-            (true, false) => Some(("A", MONOKAI_GREEN)),
-            (false, true) => Some(("B", MONOKAI_YELLOW)),
+            (true, true) => Some("A+B"),
+            (true, false) => Some("A"),
+            (false, true) => Some("B"),
             (false, false) => None,
         }
     }
@@ -53,27 +55,30 @@ pub fn render_playlist_panel(
 ) -> PlaylistAction {
     let mut action = PlaylistAction::default();
     ui.horizontal(|ui| {
+        ui.label(RichText::new("Playlist").size(14.0).strong());
         ui.label(
-            RichText::new(format!("Playlist ({})", playlist.len()))
-                .size(14.0)
-                .strong(),
+            RichText::new(format!("{}", playlist.len())).color(MONOKAI_FG.gamma_multiply(0.70)),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            action.add_files = labeled_icon_button(ui, Icon::Add, "Files")
-                .on_hover_text("Add individual video files")
-                .clicked();
-            action.add_folder = folder_button(ui, "Load Folder")
-                .on_hover_text("Import and watch a folder, newest files first")
+            action.clear_playlist = ui
+                .add_enabled(!playlist.is_empty(), control_button("Clear").frame(false))
+                .on_hover_text("Clear all playlist items")
                 .clicked();
         });
     });
 
+    ui.add_space(2.0);
     ui.horizontal(|ui| {
-        action.clear_playlist = ui
-            .add_enabled(!playlist.is_empty(), egui::Button::new("Clear").small())
-            .on_hover_text("Clear all items")
+        action.add_folder = folder_button(ui, "Add Folder")
+            .on_hover_text("Import and watch a folder, newest files first")
             .clicked();
-        if let Some(folder) = watched_folder {
+        action.add_files = labeled_icon_button(ui, Icon::Add, "Add Files")
+            .on_hover_text("Add individual video files")
+            .clicked();
+    });
+
+    if let Some(folder) = watched_folder {
+        ui.horizontal(|ui| {
             let sync_label = if sync_enabled {
                 "Sync: ON"
             } else {
@@ -95,15 +100,15 @@ pub fn render_playlist_panel(
                 .on_hover_ui(|ui| {
                     ui.label(folder.display().to_string());
                 });
-        }
-    });
+        });
+    }
     ui.separator();
 
     if playlist.is_empty() {
         ui.add_space(12.0);
         ui.vertical_centered(|ui| {
             ui.label(RichText::new("Playlist is empty").strong());
-            ui.label(RichText::new("Load a folder or drop videos here").weak());
+            ui.label(RichText::new("Add a folder or drop videos here").weak());
         });
         return action;
     }
@@ -120,43 +125,21 @@ pub fn render_playlist_panel(
             let role = active.role(&item.file_path);
             let selected = *selected_index == Some(idx);
             ui.horizontal(|ui| {
-                let row_bounds = Rect::from_min_size(
-                    ui.available_rect_before_wrap().min,
-                    vec2(ui.available_width(), ROW_HEIGHT),
-                );
-                if let Some((_, color)) = role {
-                    ui.painter().rect_filled(
-                        row_bounds,
-                        CONTROL_RADIUS,
-                        color.gamma_multiply(0.12),
-                    );
-                    let edge = row_bounds.shrink2(vec2(0.0, 4.0));
-                    ui.painter().rect_filled(
-                        Rect::from_min_size(edge.min, vec2(2.0, edge.height())),
-                        1,
-                        color,
-                    );
-                }
-                if selected {
-                    ui.painter().rect_stroke(
-                        row_bounds,
-                        CONTROL_RADIUS,
-                        Stroke::new(1.0_f32, MONOKAI_BORDER),
-                        StrokeKind::Inside,
-                    );
-                }
-                // Leave room for the active row marker without shifting the duration column.
-                ui.add_space(7.0);
                 let name_width = (ui.available_width()
                     - DURATION_WIDTH
                     - REMOVE_WIDTH
                     - 2.0 * ui.spacing().item_spacing.x)
                     .max(0.0);
-                let name = if let Some((role, color)) = role {
-                    RichText::new(format!("{:02}  {role}  {}", idx + 1, item.file_name))
-                        .color(color)
+                let color = match (role.is_some(), selected) {
+                    (true, true) => SELECTED_LIME,
+                    (true, false) => MONOKAI_GREEN,
+                    (false, true) => MONOKAI_FG,
+                    (false, false) => MONOKAI_FG.gamma_multiply(0.77),
+                };
+                let name = if let Some(role) = role {
+                    format!("{:02}  {role}  {}", idx + 1, item.file_name)
                 } else {
-                    RichText::new(format!("{:02}  {}", idx + 1, item.file_name)).color(MONOKAI_FG)
+                    format!("{:02}  {}", idx + 1, item.file_name)
                 };
                 let row = ui
                     .allocate_ui_with_layout(
@@ -164,7 +147,7 @@ pub fn render_playlist_panel(
                         Layout::left_to_right(Align::Center).with_main_align(Align::Min),
                         |ui| {
                             ui.add(
-                                egui::Button::new(name)
+                                egui::Button::new(RichText::new(name).color(color))
                                     .truncate()
                                     .frame(false)
                                     .min_size(vec2(name_width, ROW_HEIGHT)),
@@ -175,7 +158,7 @@ pub fn render_playlist_panel(
                     .on_hover_ui(|ui| {
                         ui.label(&item.file_name);
                         ui.label(RichText::new(&item.file_path).weak());
-                        if let Some((role, _)) = role {
+                        if let Some(role) = role {
                             ui.label(format!("Video {role}"));
                         }
                     });
@@ -204,11 +187,7 @@ pub fn render_playlist_panel(
                     |ui| {
                         ui.add(
                             egui::Label::new(
-                                RichText::new(item.duration_text()).monospace().color(
-                                    role.map_or(MONOKAI_FG.gamma_multiply(0.65), |(_, color)| {
-                                        color
-                                    }),
-                                ),
+                                RichText::new(item.duration_text()).monospace().color(color),
                             )
                             .truncate(),
                         );

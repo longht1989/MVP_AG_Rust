@@ -7,7 +7,7 @@ use crate::state::{AppState, app_state::CompareLayout};
 use crate::utils::platform::show_toolbar_popup;
 
 use super::controls::{control_button, menu_text};
-use super::theme::{BRAND_TEXT_SIZE, MONOKAI_CYAN, MONOKAI_FG};
+use super::theme::{BRAND_ICON_SIZE, BRAND_TEXT_SIZE, MONOKAI_FG, MONOKAI_GREEN};
 
 #[derive(Clone, Copy)]
 pub enum ToolbarCommand {
@@ -114,7 +114,7 @@ pub fn render_toolbar(
 ) -> Option<ToolbarCommand> {
     use ToolbarCommand as Command;
     ui.horizontal(|ui| {
-        ui.image((brand_icon.id(), vec2(20.0, 20.0)));
+        ui.image((brand_icon.id(), vec2(BRAND_ICON_SIZE, BRAND_ICON_SIZE)));
         ui.label(
             RichText::new("LumiePlayer")
                 .strong()
@@ -131,7 +131,7 @@ pub fn render_toolbar(
             &[
                 MenuItem::shortcut("Open Video A", actions::OPEN_FILE_A),
                 MenuItem::shortcut("Open Video B", actions::OPEN_FILE_B),
-                MenuItem::new("Load Folder", Command::LoadFolder),
+                MenuItem::new("Add Folder", Command::LoadFolder),
                 MenuItem::new("Add Files to Playlist", Command::AddFiles),
                 MenuItem::new("Exit", Command::Exit),
             ],
@@ -222,7 +222,7 @@ pub fn render_toolbar(
                     CompareLayout::SideBySide => "Side by Side",
                     CompareLayout::SplitWipe => "Split / Wipe",
                 };
-                ui.label(RichText::new(layout).color(MONOKAI_CYAN));
+                ui.label(RichText::new(layout).color(MONOKAI_GREEN));
             }
         });
         command

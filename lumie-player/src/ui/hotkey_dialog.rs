@@ -81,7 +81,7 @@ pub fn render_hotkey_dialog(
                         .show(ui, |ui| {
                             ui.label(RichText::new("Action").strong().color(MONOKAI_FG));
                             ui.label(RichText::new("Category").strong().color(MONOKAI_FG));
-                            ui.label(RichText::new("Shortcut").strong().color(MONOKAI_CYAN));
+                            ui.label(RichText::new("Shortcut").strong().color(MONOKAI_GREEN));
                             ui.label(RichText::new("Reset").strong().color(MONOKAI_FG));
                             ui.end_row();
 
@@ -93,7 +93,7 @@ pub fn render_hotkey_dialog(
                                 let btn_text = if is_recording_this {
                                     RichText::new("[Press key combination...]").color(MONOKAI_YELLOW).strong()
                                 } else {
-                                    RichText::new(binding.display_chord()).monospace().strong().color(MONOKAI_CYAN)
+                                    RichText::new(binding.display_chord()).monospace().strong().color(MONOKAI_GREEN)
                                 };
 
                                 if ui.button(btn_text).clicked() {
@@ -156,7 +156,7 @@ pub fn render_hotkey_dialog(
                             .show(ui, |ui| {
                                 ui.label(RichText::new("Action").strong().color(MONOKAI_FG));
                                 ui.label(RichText::new("Category").strong().color(MONOKAI_FG));
-                                ui.label(RichText::new("Shortcut").strong().color(MONOKAI_CYAN));
+                                ui.label(RichText::new("Shortcut").strong().color(MONOKAI_GREEN));
                                 ui.label(RichText::new("Reset").strong().color(MONOKAI_FG));
                                 ui.end_row();
 
@@ -168,7 +168,7 @@ pub fn render_hotkey_dialog(
                                     let btn_text = if is_recording_this {
                                         RichText::new("[Press key combination...]").color(MONOKAI_YELLOW).strong()
                                     } else {
-                                        RichText::new(binding.display_chord()).monospace().strong().color(MONOKAI_CYAN)
+                                        RichText::new(binding.display_chord()).monospace().strong().color(MONOKAI_GREEN)
                                     };
 
                                     if ui.button(btn_text).clicked() {

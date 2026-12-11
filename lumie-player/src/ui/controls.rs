@@ -5,7 +5,7 @@ use egui::{
 
 use super::icons::Icon;
 use super::theme::{CONTROL_HEIGHT, CONTROL_RADIUS, CONTROL_TEXT_SIZE, ICON_GAP, ICON_SIZE};
-use super::theme::{MONOKAI_BG, MONOKAI_CYAN, MONOKAI_FG, MONOKAI_GREEN, MONOKAI_HIGHLIGHT};
+use super::theme::{MONOKAI_BG, MONOKAI_FG, MONOKAI_GREEN, MONOKAI_HIGHLIGHT};
 
 pub(super) fn control_button<'a>(label: impl Into<WidgetText>) -> Button<'a> {
     Button::new(label)
@@ -60,13 +60,13 @@ pub(super) fn icon_button(
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
     let painter = ui.painter_at(response.rect);
     if primary {
-        painter.circle_filled(response.rect.center(), size.y / 2.0, MONOKAI_GREEN);
+        painter.rect_filled(response.rect, CONTROL_RADIUS, MONOKAI_GREEN);
     }
     if response.has_focus() {
         painter.rect_stroke(
             response.rect,
-            5,
-            Stroke::new(1.0_f32, MONOKAI_CYAN),
+            CONTROL_RADIUS,
+            Stroke::new(1.0_f32, MONOKAI_GREEN),
             StrokeKind::Inside,
         );
     }
@@ -103,7 +103,7 @@ pub(super) fn menu_text(ui: &mut Ui, title: &str) -> Response {
         ui.painter().rect_stroke(
             rect,
             CONTROL_RADIUS,
-            Stroke::new(1.0_f32, MONOKAI_CYAN),
+            Stroke::new(1.0_f32, MONOKAI_GREEN),
             StrokeKind::Inside,
         );
     }

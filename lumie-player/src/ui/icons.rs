@@ -5,7 +5,6 @@ pub(super) enum Icon {
     Folder,
     Add,
     Remove,
-    Save,
     Play,
     Pause,
     PreviousFrame,
@@ -54,18 +53,6 @@ impl Icon {
             Self::Clear => {
                 path(&[(6., 6.), (18., 18.)]);
                 path(&[(18., 6.), (6., 18.)]);
-            }
-            Self::Save => {
-                path(&[
-                    (4., 4.),
-                    (17., 4.),
-                    (20., 7.),
-                    (20., 20.),
-                    (4., 20.),
-                    (4., 4.),
-                ]);
-                path(&[(8., 4.), (8., 9.), (16., 9.), (16., 4.)]);
-                path(&[(8., 20.), (8., 14.), (16., 14.), (16., 20.)]);
             }
             Self::Play => polygon(&[(8., 4.), (20., 12.), (8., 20.)]),
             Self::Pause => {

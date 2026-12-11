@@ -15,12 +15,13 @@ pub const MONOKAI_PINK: Color32 = Color32::from_rgb(249, 38, 114);      // #f926
 pub const MONOKAI_ORANGE: Color32 = Color32::from_rgb(253, 151, 31);    // #fd971f Constants / Warnings
 pub const MONOKAI_PURPLE: Color32 = Color32::from_rgb(174, 129, 255);   // #ae81ff Numbers / Keys
 
-pub(super) const CONTROL_RADIUS: u8 = 6;
+pub(super) const CONTROL_RADIUS: u8 = 0;
 pub(super) const CONTROL_HEIGHT: f32 = 26.0;
 pub(super) const ICON_SIZE: f32 = 14.0;
 pub(super) const ICON_GAP: f32 = 6.0;
 pub(super) const CONTROL_TEXT_SIZE: f32 = 14.0;
 pub(super) const BRAND_TEXT_SIZE: f32 = 15.0;
+pub(super) const BRAND_ICON_SIZE: f32 = CONTROL_HEIGHT;
 
 pub fn setup_monokai_theme(ctx: &egui::Context) {
     let mut visuals = egui::Visuals::dark();
@@ -42,24 +43,27 @@ pub fn setup_monokai_theme(ctx: &egui::Context) {
     visuals.widgets.hovered.bg_fill = Color32::from_rgb(78, 77, 64);
     visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(78, 77, 64);
     visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_FG);
-    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_CYAN);
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_GREEN);
     visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
 
-    let pressed_fill = Color32::from_rgb(50, 71, 70);
+    let pressed_fill = Color32::from_rgb(51, 62, 33);
     visuals.widgets.active.bg_fill = pressed_fill;
     visuals.widgets.active.weak_bg_fill = pressed_fill;
     visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_FG);
-    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_CYAN);
+    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_GREEN);
     visuals.widgets.active.corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
 
     visuals.widgets.noninteractive.bg_fill = MONOKAI_PANEL;
     visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_FG);
     visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_HIGHLIGHT);
+    visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::ZERO;
+    visuals.widgets.open.corner_radius = egui::CornerRadius::ZERO;
+    visuals.widgets.open.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_GREEN);
 
-    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(102, 217, 239, 60);
-    visuals.selection.stroke = egui::Stroke::new(1.5_f32, MONOKAI_CYAN);
+    visuals.selection.bg_fill = MONOKAI_GREEN.gamma_multiply(0.19);
+    visuals.selection.stroke = egui::Stroke::new(1.0_f32, MONOKAI_GREEN);
 
-    visuals.hyperlink_color = MONOKAI_CYAN;
+    visuals.hyperlink_color = MONOKAI_GREEN;
 
     ctx.set_visuals(visuals.clone());
     ctx.set_visuals_of(egui::Theme::Dark, visuals.clone());

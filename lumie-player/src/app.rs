@@ -4,6 +4,7 @@ use eframe::egui;
 use tokio::runtime::Runtime;
 
 use crate::models::{MediaItem, MediaMetadata};
+use crate::models::media_item::same_media_path;
 use crate::services::{
     hotkey_manager::actions,
     AudioSource, FfmpegService, HotkeyManager, LoopMode, MpvController, PlaybackCoordinator,
@@ -263,7 +264,7 @@ impl LumieApp {
         self.state.file_a = Some(item.clone());
         self.state.status_message = format!("Loaded Video A: {}", item.file_name);
 
-        if !self.state.playlist.iter().any(|p| p.file_path.eq_ignore_ascii_case(path)) {
+        if !self.state.playlist.iter().any(|p| same_media_path(&p.file_path, path)) {
             self.state.playlist.push(item);
             self.probe_playlist_item(path);
         }
@@ -298,7 +299,7 @@ impl LumieApp {
         let _ = self.coordinator.set_view_mode(ViewMode::Compare, &mut self.player_a, &mut self.player_b);
         self.state.status_message = format!("Compare mode active: Video B is {}", item.file_name);
 
-        if !self.state.playlist.iter().any(|p| p.file_path.eq_ignore_ascii_case(path)) {
+        if !self.state.playlist.iter().any(|p| same_media_path(&p.file_path, path)) {
             self.state.playlist.push(item);
             self.probe_playlist_item(path);
         }
@@ -610,7 +611,7 @@ impl LumieApp {
         {
             for path in paths {
                 let path = path.to_string_lossy();
-                if !self.state.playlist.iter().any(|item| item.file_path == path) {
+                if !self.state.playlist.iter().any(|item| same_media_path(&item.file_path, &path)) {
                     self.state.playlist.push(MediaItem::new(path.as_ref()));
                     self.probe_playlist_item(&path);
                 }
@@ -655,7 +656,7 @@ impl LumieApp {
 
         if is_over_playlist {
             for path in video_paths {
-                if !self.state.playlist.iter().any(|item| item.file_path == path) {
+                if !self.state.playlist.iter().any(|item| same_media_path(&item.file_path, &path)) {
                     self.state.playlist.push(MediaItem::new(&path));
                     self.probe_playlist_item(&path);
                 }
@@ -670,7 +671,7 @@ impl LumieApp {
             }
             if video_paths.len() > 1 {
                 for path in &video_paths[1..] {
-                    if !self.state.playlist.iter().any(|item| &item.file_path == path) {
+                    if !self.state.playlist.iter().any(|item| same_media_path(&item.file_path, path)) {
                         self.state.playlist.push(MediaItem::new(path));
                         self.probe_playlist_item(path);
                     }
@@ -680,7 +681,7 @@ impl LumieApp {
             self.load_video_a(&video_paths[0]);
             if video_paths.len() > 1 {
                 for path in &video_paths[1..] {
-                    if !self.state.playlist.iter().any(|item| &item.file_path == path) {
+                    if !self.state.playlist.iter().any(|item| same_media_path(&item.file_path, path)) {
                         self.state.playlist.push(MediaItem::new(path));
                         self.probe_playlist_item(path);
                     }
@@ -783,14 +784,14 @@ impl eframe::App for LumieApp {
                     for r_path in &removed {
                         let r_str = r_path.to_string_lossy().to_string();
                         let before_len = self.state.playlist.len();
-                        self.state.playlist.retain(|item| item.file_path != r_str);
+                        self.state.playlist.retain(|item| !same_media_path(&item.file_path, &r_str));
                         if self.state.playlist.len() != before_len {
                             changed = true;
                         }
 
                         // When currently playing file is removed from disk: keep mpv buffer, remove from playlist, and inform status
-                        let playing_a = self.state.file_a.as_ref().map_or(false, |f| f.file_path == r_str);
-                        let playing_b = self.state.file_b.as_ref().map_or(false, |f| f.file_path == r_str);
+                        let playing_a = self.state.file_a.as_ref().map_or(false, |f| same_media_path(&f.file_path, &r_str));
+                        let playing_b = self.state.file_b.as_ref().map_or(false, |f| same_media_path(&f.file_path, &r_str));
                         if playing_a || playing_b {
                             let fname = r_path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
                             self.state.status_message = format!(
@@ -803,7 +804,7 @@ impl eframe::App for LumieApp {
                     // Insert newly added files at the top (newest first)
                     for a_path in added.iter().rev() {
                         let a_str = a_path.to_string_lossy().to_string();
-                        if !self.state.playlist.iter().any(|item| item.file_path == a_str) {
+                        if !self.state.playlist.iter().any(|item| same_media_path(&item.file_path, &a_str)) {
                             self.state.playlist.insert(0, MediaItem::new(&a_str));
                             self.probe_playlist_item(&a_str);
                             changed = true;
@@ -812,7 +813,7 @@ impl eframe::App for LumieApp {
 
                     if changed {
                         self.state.selected_playlist_index = selection_path.as_ref()
-                            .and_then(|path| self.state.playlist.iter().position(|item| &item.file_path == path));
+                            .and_then(|path| self.state.playlist.iter().position(|item| same_media_path(&item.file_path, path)));
                         self.state.scroll_to_selected = self.state.selected_playlist_index.is_some();
                         if !added.is_empty() {
                             self.state.status_message = format!(

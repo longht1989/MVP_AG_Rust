@@ -39,8 +39,8 @@ pub fn render_metadata_dialog(
                 .show(ui, |ui| {
                     // Header
                     ui.label(RichText::new("Property").strong().color(MONOKAI_FG));
-                    ui.label(RichText::new("Video A").strong().color(MONOKAI_CYAN));
-                    ui.label(RichText::new("Video B").strong().color(MONOKAI_YELLOW));
+                    ui.label(RichText::new("Video A").strong().color(MONOKAI_GREEN));
+                    ui.label(RichText::new("Video B").strong().color(MONOKAI_GREEN));
                     ui.end_row();
 
                     // File name

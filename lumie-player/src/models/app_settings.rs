@@ -1,4 +1,3 @@
-use super::compare_session::CompareSession;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -13,7 +12,6 @@ pub struct AppSettings {
     pub time_display_format: String, // "Timecode" or "Frames"
     pub loop_mode: String, // "NoLoop" or "Loop"
     pub recent_files: Vec<String>,
-    pub last_compare_session: Option<CompareSession>,
     pub custom_hotkeys: HashMap<String, String>,
 }
 
@@ -27,7 +25,6 @@ impl Default for AppSettings {
             time_display_format: "Frames".to_string(),
             loop_mode: "NoLoop".to_string(),
             recent_files: Vec::new(),
-            last_compare_session: None,
             custom_hotkeys: HashMap::new(),
         }
     }

@@ -43,7 +43,6 @@ Older planning/log files remain in docs/archive/ and `lumie-player/` for history
 - `app.rs` — Central `LumieApp` (`eframe::App`): custom Roboto fonts, `setup_monokai_theme`, Tokio runtime + `crossbeam_channel` `AsyncEvent` loop, keyboard/playlist shortcuts, drag-and-drop, watched-folder sync (1s interval), `--screenshot <path>` capture, deferred `pending_initial_files` loading after `attach_wid`.
 - `models/`
   - `app_settings.rs` — `AppSettings` persisted to `settings.json`.
-  - `compare_session.rs` — Compare session data model.
   - `hotkey_binding.rs` — Key chord definitions & display formatting.
   - `media_item.rs` — Playlist item (`duration_text()` returns empty string when duration <= 0).
   - `media_metadata.rs` — Probe results (`width`, `height`, codec, fps, audio info, `raw_json`).
@@ -61,7 +60,7 @@ Older planning/log files remain in docs/archive/ and `lumie-player/` for history
   - `theme.rs` — Monokai Pro color constants (`MONOKAI_BG`, `MONOKAI_PANEL`, `MONOKAI_CYAN`, `MONOKAI_YELLOW`, `MONOKAI_GREEN`, etc.) and `setup_monokai_theme` (locks both `Theme::Dark` and `Theme::Light` to Dark Monokai).
   - `toolbar.rs` — Top navigation/controls (Video A/B, Compare toggle & layout, Zoom % + Reset, Waveform, Playlist, Metadata, Hotkeys, About, Fullscreen).
   - `video_viewport.rs` — Viewport layout, `compute_split_ratio`, Hand-Tool zoom/pan, Win32 right-click context menu trigger, drag-and-drop zone detection.
-  - `timeline.rs` — 42px edge-to-edge canvas, `draw_playhead_cap`, `compute_current_time_badge_rect`, `resolve_timeline_hit_target`, Loop A-B glow + live swap, transport/speed/volume controls (active volume in `MONOKAI_CYAN`).
+  - `timeline.rs` — Timeline ruler, playhead and A-B loop range. Hit testing is shared with the waveform. `playback_controls.rs` draws the transport and volume controls with a lime accent.
   - `waveform_widget.rs` — Mirrored waveform canvas sharing `resolve_timeline_hit_target`, `draw_playhead_cap`, and Loop A-B badges/drag logic.
   - `playlist_panel.rs` — Left-aligned truncated filenames + hover tooltip, `+ Folder`, `Sync: ON/OFF`, keyboard navigation (`ArrowUp`/`ArrowDown`/`Enter` with `scroll_to_me`).
   - `about_dialog.rs`, `hotkey_dialog.rs`, `metadata_dialog.rs`, `timecode_dialog.rs` — Native floating OS windows via `ctx.show_viewport_immediate` (with embedded fallback when `is_embedded` is true during `--screenshot`); `about_dialog.rs` also hosts Windows "Open with" register/unregister UI.
