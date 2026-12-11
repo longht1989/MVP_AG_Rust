@@ -6,7 +6,7 @@ use crate::services::{LoopMode, PlaybackCoordinator};
 use crate::state::{AppState, app_state::CompareLayout};
 use crate::utils::platform::show_toolbar_popup;
 
-use super::controls::control_button;
+use super::controls::{control_button, menu_text};
 use super::theme::{BRAND_TEXT_SIZE, MONOKAI_CYAN, MONOKAI_FG};
 
 #[derive(Clone, Copy)]
@@ -71,7 +71,7 @@ fn command_menu(
             .inner
             .flatten();
     }
-    let response = ui.add(control_button(title));
+    let response = menu_text(ui, title);
     if !response.clicked() {
         return None;
     }

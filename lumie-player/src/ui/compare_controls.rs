@@ -3,6 +3,8 @@ use crate::services::playback_coord::AudioSource;
 use crate::state::app_state::CompareLayout;
 use crate::state::split_wipe::SplitOrientation;
 use crate::ui::theme::*;
+use super::controls::{folder_button, icon_button, labeled_icon_button};
+use super::icons::Icon;
 
 pub struct CompareAction {
     pub set_audio_source: Option<AudioSource>,
@@ -38,7 +40,7 @@ pub fn render_compare_controls(
         if ui.selectable_label(audio_source == AudioSource::VideoB, "Audio B").clicked() {
             action.set_audio_source = Some(AudioSource::VideoB);
         }
-        if ui.selectable_label(audio_source == AudioSource::Mute, "Mute").clicked() {
+        if icon_button(ui, Icon::Muted, "Mute comparison audio", egui::vec2(26.0, 22.0), false, audio_source == AudioSource::Mute).clicked() {
             action.set_audio_source = Some(AudioSource::Mute);
         }
 
@@ -85,14 +87,14 @@ pub fn render_compare_controls(
         ui.separator();
 
         // Linked zoom toggle
-        ui.checkbox(linked_zoom, "🔗 Linked Zoom")
+        ui.checkbox(linked_zoom, "Linked Zoom")
             .on_hover_text("When checked, zooming/panning Video A also zooms/pans Video B");
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("💾 Save Session").clicked() {
+            if labeled_icon_button(ui, Icon::Save, "Save Session").clicked() {
                 action.save_session = true;
             }
-            if ui.button("📁 Load Session").clicked() {
+            if folder_button(ui, "Load Session").clicked() {
                 action.load_session = true;
             }
         });

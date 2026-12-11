@@ -124,18 +124,12 @@ impl LumieApp {
         coordinator.loop_mode = if settings.loop_mode == "Loop" { LoopMode::Loop } else { LoopMode::Once };
         hotkey_mgr.load_custom(&settings.custom_hotkeys);
 
-        let mut state = AppState {
+        let state = AppState {
             is_waveform_visible: settings.show_waveform,
             is_playlist_visible: settings.show_playlist,
             time_display_format: settings.time_display_format.clone(),
             ..Default::default()
         };
-
-        for path in &settings.last_playlist_files {
-            if std::path::Path::new(path).exists() {
-                state.playlist.push(MediaItem::new(path));
-            }
-        }
 
         let mut app = Self {
             brand_icon,
@@ -159,11 +153,6 @@ impl LumieApp {
             last_folder_sync_check: std::time::Instant::now(),
             pending_initial_files: Vec::new(),
         };
-
-        // Probe metadata for restored playlist items
-        for item in &app.state.playlist {
-            app.probe_playlist_item(&item.file_path);
-        }
 
         let mut screenshot_path = None;
         let mut file_args = Vec::new();
@@ -245,7 +234,6 @@ impl LumieApp {
             self.probe_playlist_item(path_str);
         }
 
-        self.save_playlist_to_settings();
 
         // Automatically switch Video A to the newest video in the new folder
         if let Some(first_path) = item_paths.first() {
@@ -253,7 +241,7 @@ impl LumieApp {
         }
 
         self.state.status_message = format!(
-            "📁 Đã nhập thư mục: {} ({} video, tự động đồng bộ)",
+            "Đã nhập thư mục: {} ({} video, tự động đồng bộ)",
             folder_name, total_count
         );
     }
@@ -278,7 +266,6 @@ impl LumieApp {
         if !self.state.playlist.iter().any(|p| p.file_path.eq_ignore_ascii_case(path)) {
             self.state.playlist.push(item);
             self.probe_playlist_item(path);
-            self.save_playlist_to_settings();
         }
 
         let ffmpeg = self.ffmpeg_svc.clone();
@@ -314,7 +301,6 @@ impl LumieApp {
         if !self.state.playlist.iter().any(|p| p.file_path.eq_ignore_ascii_case(path)) {
             self.state.playlist.push(item);
             self.probe_playlist_item(path);
-            self.save_playlist_to_settings();
         }
 
         let ffmpeg = self.ffmpeg_svc.clone();
@@ -361,12 +347,6 @@ impl LumieApp {
                 ctx.request_repaint();
             }
         });
-    }
-
-    fn save_playlist_to_settings(&mut self) {
-        self.settings_svc.current_mut().last_playlist_files =
-            self.state.playlist.iter().map(|p| p.file_path.clone()).collect();
-        let _ = self.settings_svc.save();
     }
 
     pub fn toggle_fullscreen(&mut self, ctx: &egui::Context) {
@@ -435,7 +415,7 @@ impl LumieApp {
                 self.state.selected_playlist_index = Some(new_idx);
                 self.state.scroll_to_selected = true;
                 if let Some(item) = self.state.playlist.get(new_idx) {
-                    self.state.status_message = format!("📁 Chọn video [{} / {}]: {}", new_idx + 1, self.state.playlist.len(), item.file_name);
+                    self.state.status_message = format!("Chọn video [{} / {}]: {}", new_idx + 1, self.state.playlist.len(), item.file_name);
                 }
                 return;
             }
@@ -449,7 +429,7 @@ impl LumieApp {
                 self.state.selected_playlist_index = Some(new_idx);
                 self.state.scroll_to_selected = true;
                 if let Some(item) = self.state.playlist.get(new_idx) {
-                    self.state.status_message = format!("📁 Chọn video [{} / {}]: {}", new_idx + 1, self.state.playlist.len(), item.file_name);
+                    self.state.status_message = format!("Chọn video [{} / {}]: {}", new_idx + 1, self.state.playlist.len(), item.file_name);
                 }
                 return;
             }
@@ -459,7 +439,7 @@ impl LumieApp {
                     let maybe_item = self.state.playlist.get(idx).map(|item| (item.file_path.clone(), item.file_name.clone(), self.state.playlist.len()));
                     if let Some((path, name, total)) = maybe_item {
                         self.load_video_a(&path);
-                        self.state.status_message = format!("▶ Phát từ Playlist [{} / {}]: {}", idx + 1, total, name);
+                        self.state.status_message = format!("Phát từ Playlist [{} / {}]: {}", idx + 1, total, name);
                         return;
                     }
                 }
@@ -635,7 +615,6 @@ impl LumieApp {
                     self.probe_playlist_item(&path);
                 }
             }
-            self.save_playlist_to_settings();
         }
     }
 
@@ -681,7 +660,6 @@ impl LumieApp {
                     self.probe_playlist_item(&path);
                 }
             }
-            self.save_playlist_to_settings();
             self.state.status_message = "Added dropped files to playlist".to_string();
         } else if self.state.is_compare_mode {
             let is_right_half = hover_pos.map_or(false, |pos| pos.x >= screen_rect.center().x);
@@ -697,7 +675,6 @@ impl LumieApp {
                         self.probe_playlist_item(path);
                     }
                 }
-                self.save_playlist_to_settings();
             }
         } else {
             self.load_video_a(&video_paths[0]);
@@ -708,7 +685,6 @@ impl LumieApp {
                         self.probe_playlist_item(path);
                     }
                 }
-                self.save_playlist_to_settings();
             }
         }
     }
@@ -818,7 +794,7 @@ impl eframe::App for LumieApp {
                         if playing_a || playing_b {
                             let fname = r_path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
                             self.state.status_message = format!(
-                                "⚠️ File '{}' đã bị xóa khỏi đĩa (vẫn giữ buffer phát tiếp)",
+                                "File '{}' đã bị xóa khỏi đĩa (vẫn giữ buffer phát tiếp)",
                                 fname
                             );
                         }
@@ -838,15 +814,14 @@ impl eframe::App for LumieApp {
                         self.state.selected_playlist_index = selection_path.as_ref()
                             .and_then(|path| self.state.playlist.iter().position(|item| &item.file_path == path));
                         self.state.scroll_to_selected = self.state.selected_playlist_index.is_some();
-                        self.save_playlist_to_settings();
                         if !added.is_empty() {
                             self.state.status_message = format!(
-                                "🔄 Thư mục cập nhật: +{} file mới{}",
+                                "Thư mục cập nhật: +{} file mới{}",
                                 added.len(),
                                 if !removed.is_empty() { format!(", -{} đã xóa", removed.len()) } else { "".to_string() }
                             );
                         } else if !removed.is_empty() {
-                            self.state.status_message = format!("🔄 Thư mục cập nhật: -{} file đã xóa khỏi đĩa", removed.len());
+                            self.state.status_message = format!("Thư mục cập nhật: -{} file đã xóa khỏi đĩa", removed.len());
                         }
                     }
                 }
@@ -1066,12 +1041,19 @@ impl eframe::App for LumieApp {
                 }
             }
             ui.separator();
-            render_status_bar(
+            if render_status_bar(
                 ui,
                 self.state.file_a.as_ref().or(self.state.file_b.as_ref().filter(|_| self.state.is_compare_mode)),
                 &self.state.status_message,
-                &mut self.state.time_display_format,
-            );
+                &self.state.time_display_format,
+            ) {
+                let format = if self.state.time_display_format == "Frames" { "Timecode" } else { "Frames" };
+                self.state.time_display_format = format.to_owned();
+                self.settings_svc.current_mut().time_display_format = format.to_owned();
+                if let Err(error) = self.settings_svc.save() {
+                    self.state.status_message = format!("Could not save timeline format: {error}");
+                }
+            }
         });
 
         // Right Panel: Playlist
@@ -1087,7 +1069,11 @@ impl eframe::App for LumieApp {
                         self.state.watched_folder.as_deref(),
                         self.state.folder_sync_enabled,
                         self.state.scroll_to_selected,
-                        self.state.file_a.as_ref().map(|file| file.file_path.as_str()),
+                        PlaylistActive {
+                            video_a: self.state.file_a.as_ref().map(|file| file.file_path.as_str()),
+                            video_b: self.state.file_b.as_ref()
+                                .filter(|_| self.state.is_compare_mode).map(|file| file.file_path.as_str()),
+                        },
                     );
                     self.state.scroll_to_selected = false;
 
@@ -1113,7 +1099,6 @@ impl eframe::App for LumieApp {
                     if playlist_action.clear_playlist {
                         self.state.playlist.clear();
                         self.state.selected_playlist_index = None;
-                        self.save_playlist_to_settings();
                     }
                     if let Some(idx) = playlist_action.remove_index {
                         if idx < self.state.playlist.len() {
@@ -1125,7 +1110,6 @@ impl eframe::App for LumieApp {
                                     Some(selected - usize::from(selected > idx))
                                 }
                             });
-                            self.save_playlist_to_settings();
                         }
                     }
                     if let Some(idx) = playlist_action.play_index_as_a {

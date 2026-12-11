@@ -128,25 +128,32 @@ pub fn draw_playhead_cap(
     ));
 }
 
-fn draw_time_ruler(painter: &egui::Painter, rect: Rect, track_y: f32, duration: f64) {
+fn draw_time_ruler(painter: &egui::Painter, rect: Rect, track_y: f32, duration: f64, frame_rate: Option<f64>) {
     if !duration.is_finite() || duration <= 0.0 || rect.width() < 96.0 {
         return;
     }
 
-    let preferred_seconds = duration / f64::from((rect.width() / 95.0).max(1.0));
-    let step = [0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0,
+    let span = duration * frame_rate.unwrap_or(1.0);
+    let preferred_step = span / f64::from((rect.width() / 95.0).max(1.0));
+    let step = if frame_rate.is_some() {
+        let decade = 10.0_f64.powf(preferred_step.max(1.0).log10().floor());
+        [1.0, 2.0, 5.0, 10.0].into_iter().map(|factor| decade * factor)
+            .find(|step| *step >= preferred_step).unwrap_or(decade * 10.0).round()
+    } else {
+        [0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0,
         120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0]
         .into_iter()
-        .find(|step| *step >= preferred_seconds)
-        .unwrap_or(preferred_seconds);
-    let subdivisions = 5;
+        .find(|step| *step >= preferred_step)
+        .unwrap_or(preferred_step)
+    };
+    let subdivisions = if frame_rate.is_some() && step < 5.0 { step as u32 } else { 5 };
     let tick_step = step / f64::from(subdivisions);
-    let tick_count = (duration / tick_step).floor() as usize;
+    let tick_count = (span / tick_step).floor() as usize;
     let label_font = egui::FontId::monospace(10.0);
 
     for index in 0..=tick_count {
-        let seconds = index as f64 * tick_step;
-        let x = rect.left() + (seconds / duration) as f32 * rect.width();
+        let value = index as f64 * tick_step;
+        let x = rect.left() + (value / span) as f32 * rect.width();
         let major = index % subdivisions as usize == 0;
         let height = if major { 6.0 } else { 3.0 };
         let color = if major { MONOKAI_FG.gamma_multiply(0.5) } else { MONOKAI_BORDER };
@@ -154,9 +161,15 @@ fn draw_time_ruler(painter: &egui::Painter, rect: Rect, track_y: f32, duration: 
             [Pos2::new(x, track_y - height - 1.0), Pos2::new(x, track_y - 1.0)],
             Stroke::new(1.0_f32, color),
         );
-        if major && x <= rect.right() - 58.0 {
-            let time = format_timecode(seconds);
-            let label = if step < 1.0 { time.as_str() } else { time.split('.').next().unwrap_or(&time) };
+        if major && x <= rect.right() - 72.0 {
+            let mut label = if frame_rate.is_some() {
+                format!("{value:.0}")
+            } else {
+                format_timecode(value)
+            };
+            if frame_rate.is_none() && step >= 1.0 && let Some(dot) = label.find('.') {
+                label.truncate(dot);
+            }
             painter.text(
                 Pos2::new(x + 2.0, track_y + 13.0),
                 egui::Align2::LEFT_TOP,
@@ -317,7 +330,10 @@ pub fn render_timeline(
         let track_h = 6.0;
         let track_rect = Rect::from_min_size(Pos2::new(rect.left(), track_y), Vec2::new(rect.width(), track_h));
 
-        draw_time_ruler(&painter, rect, track_y, duration);
+        if time_format != "Frames" || (fps.is_finite() && fps > 0.0) {
+            let frame_rate = (time_format == "Frames").then_some(fps);
+            draw_time_ruler(&painter, rect, track_y, duration, frame_rate);
+        }
 
         // Background Track (unplayed)
         painter.rect_filled(track_rect, 3.0, MONOKAI_HIGHLIGHT);

@@ -63,7 +63,7 @@ impl Default for AppState {
             scroll_to_selected: false,
             waveform_data: Vec::new(),
             status_message: "Ready".to_string(),
-            time_display_format: "Timecode".to_string(),
+            time_display_format: "Frames".to_string(),
             show_hotkey_dialog: false,
             show_metadata_dialog: false,
             show_about_dialog: false,

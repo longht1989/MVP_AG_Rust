@@ -82,7 +82,7 @@ fn playlist_reveals_a_selection_outside_the_visible_rows() {
         let mut selection = Some(index);
         let output = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                render_playlist_panel(ui, &playlist, &mut selection, None, true, scroll_to_selection, None);
+                render_playlist_panel(ui, &playlist, &mut selection, None, true, scroll_to_selection, Default::default());
             });
         });
         let visible_names: Vec<_> = output.shapes.iter().filter_map(|shape| match &shape.shape {

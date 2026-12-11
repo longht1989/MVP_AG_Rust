@@ -5,23 +5,19 @@ pub fn render_status_bar(
     ui: &mut Ui,
     file: Option<&MediaItem>,
     status: &str,
-    time_format: &mut String,
-) {
+    time_format: &str,
+) -> bool {
+    let mut changed = false;
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), 22.0),
         Layout::right_to_left(Align::Center),
         |ui| {
             if ui
-                .small_button(time_format.as_str())
+                .small_button(time_format)
                 .on_hover_text("Switch between timecode and frames")
                 .clicked()
             {
-                *time_format = if time_format == "Timecode" {
-                    "Frames"
-                } else {
-                    "Timecode"
-                }
-                .to_owned();
+                changed = true;
             }
             ui.separator();
 
@@ -75,4 +71,5 @@ pub fn render_status_bar(
             });
         },
     );
+    changed
 }

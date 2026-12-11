@@ -2,6 +2,7 @@ pub mod about_dialog;
 pub mod compare_controls;
 mod controls;
 pub mod hotkey_dialog;
+mod icons;
 pub mod metadata_dialog;
 mod playback_controls;
 pub mod playlist_panel;
@@ -20,7 +21,7 @@ pub use hotkey_dialog::render_hotkey_dialog;
 pub use metadata_dialog::render_metadata_dialog;
 pub use playback_controls::{PlaybackCommand, render_playback_controls};
 #[allow(unused_imports)]
-pub use playlist_panel::{render_playlist_panel, PlaylistAction};
+pub use playlist_panel::{render_playlist_panel, PlaylistAction, PlaylistActive};
 pub use status_bar::render_status_bar;
 pub use theme::*;
 pub use timecode_dialog::render_timecode_dialog;

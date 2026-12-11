@@ -1,8 +1,9 @@
-use egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
+use egui::{Align, Layout, Rect, RichText, ScrollArea, Stroke, StrokeKind, Ui, vec2};
 
 use crate::models::MediaItem;
 
-use super::controls::{control_button, folder_button};
+use super::controls::{folder_button, icon_button, labeled_icon_button};
+use super::icons::Icon;
 use super::theme::*;
 
 const ROW_HEIGHT: f32 = 30.0;
@@ -21,6 +22,26 @@ pub struct PlaylistAction {
     pub play_index_as_b: Option<usize>,
 }
 
+#[derive(Default)]
+pub struct PlaylistActive<'a> {
+    pub video_a: Option<&'a str>,
+    pub video_b: Option<&'a str>,
+}
+
+impl PlaylistActive<'_> {
+    fn role(&self, path: &str) -> Option<(&'static str, egui::Color32)> {
+        let matches = |candidate: Option<&str>| {
+            candidate.is_some_and(|active| active.eq_ignore_ascii_case(path))
+        };
+        match (matches(self.video_a), matches(self.video_b)) {
+            (true, true) => Some(("A+B", MONOKAI_GREEN)),
+            (true, false) => Some(("A", MONOKAI_GREEN)),
+            (false, true) => Some(("B", MONOKAI_YELLOW)),
+            (false, false) => None,
+        }
+    }
+}
+
 pub fn render_playlist_panel(
     ui: &mut Ui,
     playlist: &[MediaItem],
@@ -28,7 +49,7 @@ pub fn render_playlist_panel(
     watched_folder: Option<&std::path::Path>,
     sync_enabled: bool,
     scroll_to_selected: bool,
-    active_path: Option<&str>,
+    active: PlaylistActive<'_>,
 ) -> PlaylistAction {
     let mut action = PlaylistAction::default();
     ui.horizontal(|ui| {
@@ -38,8 +59,7 @@ pub fn render_playlist_panel(
                 .strong(),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            action.add_files = ui
-                .add(control_button("+ Files"))
+            action.add_files = labeled_icon_button(ui, Icon::Add, "Files")
                 .on_hover_text("Add individual video files")
                 .clicked();
             action.add_folder = folder_button(ui, "Load Folder")
@@ -97,18 +117,47 @@ pub fn render_playlist_panel(
     scroll.show_rows(ui, ROW_HEIGHT, playlist.len(), |ui, rows| {
         for idx in rows {
             let item = &playlist[idx];
-            let is_active =
-                active_path.is_some_and(|path| path.eq_ignore_ascii_case(&item.file_path));
+            let role = active.role(&item.file_path);
             let selected = *selected_index == Some(idx);
             ui.horizontal(|ui| {
+                let row_bounds = Rect::from_min_size(
+                    ui.available_rect_before_wrap().min,
+                    vec2(ui.available_width(), ROW_HEIGHT),
+                );
+                if let Some((_, color)) = role {
+                    ui.painter().rect_filled(
+                        row_bounds,
+                        CONTROL_RADIUS,
+                        color.gamma_multiply(0.12),
+                    );
+                    let edge = row_bounds.shrink2(vec2(0.0, 4.0));
+                    ui.painter().rect_filled(
+                        Rect::from_min_size(edge.min, vec2(2.0, edge.height())),
+                        1,
+                        color,
+                    );
+                }
+                if selected {
+                    ui.painter().rect_stroke(
+                        row_bounds,
+                        CONTROL_RADIUS,
+                        Stroke::new(1.0_f32, MONOKAI_BORDER),
+                        StrokeKind::Inside,
+                    );
+                }
+                // Leave room for the active row marker without shifting the duration column.
+                ui.add_space(7.0);
                 let name_width = (ui.available_width()
                     - DURATION_WIDTH
                     - REMOVE_WIDTH
                     - 2.0 * ui.spacing().item_spacing.x)
                     .max(0.0);
-                let color = if is_active { MONOKAI_GREEN } else { MONOKAI_FG };
-                let name =
-                    RichText::new(format!("{:02}  {}", idx + 1, item.file_name)).color(color);
+                let name = if let Some((role, color)) = role {
+                    RichText::new(format!("{:02}  {role}  {}", idx + 1, item.file_name))
+                        .color(color)
+                } else {
+                    RichText::new(format!("{:02}  {}", idx + 1, item.file_name)).color(MONOKAI_FG)
+                };
                 let row = ui
                     .allocate_ui_with_layout(
                         vec2(name_width, ROW_HEIGHT),
@@ -117,7 +166,7 @@ pub fn render_playlist_panel(
                             ui.add(
                                 egui::Button::new(name)
                                     .truncate()
-                                    .selected(selected)
+                                    .frame(false)
                                     .min_size(vec2(name_width, ROW_HEIGHT)),
                             )
                         },
@@ -126,18 +175,11 @@ pub fn render_playlist_panel(
                     .on_hover_ui(|ui| {
                         ui.label(&item.file_name);
                         ui.label(RichText::new(&item.file_path).weak());
-                        if is_active {
-                            ui.label("Loaded as Video A");
+                        if let Some((role, _)) = role {
+                            ui.label(format!("Video {role}"));
                         }
                     });
-                if is_active {
-                    let edge = row.rect.shrink2(vec2(0.0, 5.0));
-                    ui.painter().rect_filled(
-                        egui::Rect::from_min_size(edge.min, vec2(2.0, edge.height())),
-                        1.0,
-                        MONOKAI_GREEN,
-                    );
-                }
+                row.clone().on_hover_cursor(egui::CursorIcon::PointingHand);
                 if row.clicked() {
                     *selected_index = Some(idx);
                 }
@@ -162,19 +204,25 @@ pub fn render_playlist_panel(
                     |ui| {
                         ui.add(
                             egui::Label::new(
-                                RichText::new(item.duration_text()).monospace().weak(),
+                                RichText::new(item.duration_text()).monospace().color(
+                                    role.map_or(MONOKAI_FG.gamma_multiply(0.65), |(_, color)| {
+                                        color
+                                    }),
+                                ),
                             )
                             .truncate(),
                         );
                     },
                 );
-                if ui
-                    .add_sized(
-                        vec2(REMOVE_WIDTH, ROW_HEIGHT),
-                        egui::Button::new("−").frame(false),
-                    )
-                    .on_hover_text("Remove item")
-                    .clicked()
+                if icon_button(
+                    ui,
+                    Icon::Remove,
+                    "Remove item",
+                    vec2(REMOVE_WIDTH, ROW_HEIGHT),
+                    false,
+                    false,
+                )
+                .clicked()
                 {
                     action.remove_index = Some(idx);
                 }

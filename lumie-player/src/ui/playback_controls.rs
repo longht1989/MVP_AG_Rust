@@ -1,11 +1,12 @@
 use crate::services::{LoopMode, PlaybackCoordinator, hotkey_manager::actions};
 use crate::utils::timecode::{calculate_frame, calculate_total_frames, format_timecode};
-use egui::{
-    Align, ComboBox, Layout, RichText, Shape, Slider, Stroke, Ui, WidgetInfo, WidgetType, vec2,
-};
+use egui::{Align, ComboBox, Layout, RichText, Slider, Ui, vec2};
 
-use super::controls::control_button;
+use super::controls::{control_button, icon_button};
+use super::icons::Icon;
 use super::theme::*;
+
+const CONTROL_ROW_HEIGHT: f32 = 32.0;
 
 pub enum PlaybackCommand {
     Shortcut(&'static str),
@@ -37,8 +38,19 @@ pub fn render_playback_controls(
                 format_timecode(duration)
             )
         };
-        if ui
-            .add(control_button(RichText::new(time).monospace()).min_size(vec2(188.0, 32.0)))
+        let time_button = ui
+            .allocate_ui_with_layout(
+                vec2(208.0, CONTROL_ROW_HEIGHT),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.add_sized(
+                        vec2(208.0, CONTROL_ROW_HEIGHT),
+                        control_button(RichText::new(time).monospace()).truncate(),
+                    )
+                },
+            )
+            .inner;
+        if time_button
             .on_hover_text("Jump to timecode or frame")
             .clicked()
         {
@@ -46,68 +58,80 @@ pub fn render_playback_controls(
         }
 
         ui.separator();
-        for (label, active, action) in [
-            (
-                if playback.loop_mode == LoopMode::Loop {
-                    "Loop"
-                } else {
-                    "Once"
-                },
-                playback.loop_mode == LoopMode::Loop,
-                actions::TOGGLE_LOOP_MODE,
-            ),
-            ("A", playback.loop_start.is_some(), actions::SET_LOOP_A),
-            ("B", playback.loop_end.is_some(), actions::SET_LOOP_B),
+        for (label, timestamp, tooltip, action) in [
+            ("A", playback.loop_start, "Set loop A", actions::SET_LOOP_A),
+            ("B", playback.loop_end, "Set loop B", actions::SET_LOOP_B),
         ] {
-            let tooltip = match action {
-                actions::SET_LOOP_A => "Set loop start at the playhead",
-                actions::SET_LOOP_B => "Set loop end at the playhead",
-                _ => "Toggle repeat playback",
+            let color = if timestamp.is_some() {
+                MONOKAI_YELLOW
+            } else {
+                MONOKAI_FG
             };
             if ui
-                .add(control_button(label).selected(active))
-                .on_hover_text(tooltip)
+                .add_sized(
+                    vec2(32.0, CONTROL_ROW_HEIGHT),
+                    control_button(RichText::new(label).monospace().color(color))
+                        .selected(timestamp.is_some()),
+                )
+                .on_hover_ui(|ui| {
+                    ui.label(tooltip);
+                    if let Some(seconds) = timestamp {
+                        ui.monospace(if time_format == "Frames" {
+                            format!("Frame {}", calculate_frame(seconds, fps))
+                        } else {
+                            format_timecode(seconds)
+                        });
+                    }
+                })
                 .clicked()
             {
                 command = Some(PlaybackCommand::Shortcut(action));
             }
         }
-        if ui
-            .add_enabled(
+        let clear = ui
+            .add_enabled_ui(
                 playback.loop_start.is_some() || playback.loop_end.is_some(),
-                control_button("Clear"),
+                |ui| {
+                    icon_button(
+                        ui,
+                        Icon::Clear,
+                        "Clear loop A-B",
+                        vec2(32.0, CONTROL_ROW_HEIGHT),
+                        false,
+                        false,
+                    )
+                },
             )
-            .on_hover_text("Clear loop A-B")
-            .clicked()
-        {
+            .inner;
+        if clear.clicked() {
             command = Some(PlaybackCommand::Shortcut(actions::CLEAR_LOOP));
         }
-
         ui.separator();
         let transport_start = ui.max_rect().center().x - 56.0;
         ui.add_space((transport_start - ui.cursor().min.x).max(0.0));
         for (icon, label, action) in [
             (
-                TransportIcon::Previous,
+                Icon::PreviousFrame,
                 "Previous frame",
                 actions::FRAME_STEP_BACKWARD,
             ),
             (
-                if playing {
-                    TransportIcon::Pause
-                } else {
-                    TransportIcon::Play
-                },
+                if playing { Icon::Pause } else { Icon::Play },
                 if playing { "Pause" } else { "Play" },
                 actions::PLAY_PAUSE,
             ),
-            (
-                TransportIcon::Next,
-                "Next frame",
-                actions::FRAME_STEP_FORWARD,
-            ),
+            (Icon::NextFrame, "Next frame", actions::FRAME_STEP_FORWARD),
         ] {
-            if transport_button(ui, icon, label) {
+            if icon_button(
+                ui,
+                icon,
+                label,
+                vec2(32.0, CONTROL_ROW_HEIGHT),
+                matches!(icon, Icon::Play | Icon::Pause),
+                false,
+            )
+            .clicked()
+            {
                 command = Some(PlaybackCommand::Shortcut(action));
             }
         }
@@ -130,7 +154,42 @@ pub fn render_playback_controls(
                 .response
                 .on_hover_text("Playback speed");
 
-            ui.separator();
+            let repeat = playback.loop_mode == LoopMode::Loop;
+            let (icon, label) = if repeat {
+                (Icon::Repeat, "Repeat playback on. Click to play once.")
+            } else {
+                (Icon::Once, "Play once. Click to repeat.")
+            };
+            if icon_button(
+                ui,
+                icon,
+                label,
+                vec2(32.0, CONTROL_ROW_HEIGHT),
+                false,
+                repeat,
+            )
+            .clicked()
+            {
+                command = Some(PlaybackCommand::Shortcut(actions::TOGGLE_LOOP_MODE));
+            }
+
+            let (icon, label) = if playback.is_muted {
+                (Icon::Muted, "Unmute")
+            } else {
+                (Icon::Volume, "Mute")
+            };
+            if icon_button(
+                ui,
+                icon,
+                label,
+                vec2(32.0, CONTROL_ROW_HEIGHT),
+                false,
+                playback.is_muted,
+            )
+            .clicked()
+            {
+                command = Some(PlaybackCommand::Shortcut(actions::TOGGLE_MUTE));
+            }
             ui.scope(|ui| {
                 ui.spacing_mut().slider_width = 80.0;
                 let mut volume = playback.master_volume;
@@ -146,73 +205,56 @@ pub fn render_playback_controls(
                     command = Some(PlaybackCommand::Volume(volume));
                 }
             });
-            let mute_label = if playback.is_muted { "Unmute" } else { "Mute" };
-            if ui
-                .add(control_button(mute_label))
-                .on_hover_text("Toggle audio mute")
-                .clicked()
-            {
-                command = Some(PlaybackCommand::Shortcut(actions::TOGGLE_MUTE));
-            }
         });
     });
     command
 }
 
-#[derive(Clone, Copy)]
-enum TransportIcon {
-    Previous,
-    Play,
-    Pause,
-    Next,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Context, Id, Pos2, RawInput, Rect, Shape, UiBuilder};
 
-fn transport_button(ui: &mut Ui, icon: TransportIcon, label: &str) -> bool {
-    let primary = matches!(icon, TransportIcon::Play | TransportIcon::Pause);
-    let mut button = control_button("").min_size(vec2(32.0, 32.0));
-    if primary {
-        button = button.corner_radius(16).fill(MONOKAI_GREEN);
-    }
-    let response = ui.add(button);
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
-    let center = response.rect.center();
-    let color = if primary {
-        MONOKAI_BG
-    } else {
-        ui.style().interact(&response).text_color()
-    };
-    let point = |x, y| center + vec2(x, y);
-    let painter = ui.painter_at(response.rect);
-    let triangle = |x: f32, sign: f32| {
-        Shape::convex_polygon(
-            vec![
-                point(x - 4.0 * sign, -6.0),
-                point(x + 5.0 * sign, 0.0),
-                point(x - 4.0 * sign, 6.0),
-            ],
-            color,
-            Stroke::NONE,
-        )
-    };
-    match icon {
-        TransportIcon::Play => {
-            painter.add(triangle(1.0, 1.0));
-        }
-        TransportIcon::Pause => {
-            for x in [-3.0, 3.0] {
-                painter.line_segment([point(x, -5.0), point(x, 5.0)], Stroke::new(2.5_f32, color));
+    #[test]
+    fn play_button_stays_put_across_display_modes_and_loop_markers() {
+        let ctx = Context::default();
+        let bounds = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 64.0));
+        let mut prior_center = None;
+        for (format, position, marks) in [
+            ("Frames", 0.0, (None, None)),
+            ("Frames", 42_000.0, (Some(5.0), Some(50_000.0))),
+            ("Timecode", 50_000.0, (Some(5.0), None)),
+        ] {
+            let mut playback = PlaybackCoordinator::new();
+            (playback.loop_start, playback.loop_end) = marks;
+            let output = ctx.run(
+                RawInput {
+                    screen_rect: Some(bounds),
+                    ..Default::default()
+                },
+                |ctx| {
+                    let mut ui = Ui::new(
+                        ctx.clone(),
+                        Id::new("playback"),
+                        UiBuilder::new().max_rect(bounds),
+                    );
+                    render_playback_controls(
+                        &mut ui, position, 95_000.0, 60.0, false, &playback, format,
+                    );
+                },
+            );
+            let center = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    Shape::Circle(circle) if circle.fill == MONOKAI_GREEN => Some(circle.center),
+                    _ => None,
+                })
+                .expect("visible Play button");
+            if let Some(prior) = prior_center {
+                assert_eq!(center, prior);
             }
-        }
-        TransportIcon::Previous | TransportIcon::Next => {
-            let sign = if matches!(icon, TransportIcon::Previous) {
-                -1.0
-            } else {
-                1.0
-            };
-            painter.add(triangle(-2.0 * sign, sign));
-            let x = 6.0 * sign;
-            painter.line_segment([point(x, -5.0), point(x, 5.0)], Stroke::new(1.5_f32, color));
+            prior_center = Some(center);
         }
     }
-    response.on_hover_text(label).clicked()
 }
