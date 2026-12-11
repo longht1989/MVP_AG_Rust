@@ -12,7 +12,6 @@ use crate::services::{
 use crate::state::AppState;
 use crate::ui::*;
 use crate::utils::platform::VideoHost;
-use crate::utils::timecode::format_timecode;
 
 pub enum AsyncEvent {
     MetadataLoadedA(MediaMetadata),
@@ -1111,81 +1110,53 @@ impl eframe::App for LumieApp {
                 });
         }
 
-        // Central Panel: Video Viewport
-        let mut viewport_rect = egui::Rect::NOTHING;
-        egui::CentralPanel::default().show(ctx, |ui| {
-            if self.state.preview_tex_a.is_none() && self.state.file_a.is_some() {
-                let path_a = "C:\\Users\\long\\.gemini\\antigravity\\brain\\4ceccd55-33b4-4131-af13-db6e38b8f440\\scratch\\frame_a.png";
-                if let Ok(img) = image::open(path_a) {
-                    let rgba = img.to_rgba8();
-                    let color_img = egui::ColorImage::from_rgba_unmultiplied(
-                        [rgba.width() as usize, rgba.height() as usize],
-                        rgba.as_raw(),
-                    );
-                    self.state.preview_tex_a = Some(ctx.load_texture("tex_a", color_img, Default::default()));
-                }
-            }
-            if self.state.preview_tex_b.is_none() && self.state.file_b.is_some() {
-                let path_b = "C:\\Users\\long\\.gemini\\antigravity\\brain\\4ceccd55-33b4-4131-af13-db6e38b8f440\\scratch\\frame_b.png";
-                if let Ok(img) = image::open(path_b) {
-                    let rgba = img.to_rgba8();
-                    let color_img = egui::ColorImage::from_rgba_unmultiplied(
-                        [rgba.width() as usize, rgba.height() as usize],
-                        rgba.as_raw(),
-                    );
-                    self.state.preview_tex_b = Some(ctx.load_texture("tex_b", color_img, Default::default()));
-                }
-            }
+        let showing_video_b = self.state.is_compare_mode && self.state.file_b.is_some();
+        let has_visible_video = self.state.file_a.is_some() || showing_video_b;
+        let can_split = showing_video_b
+            && self.state.compare_layout == crate::state::app_state::CompareLayout::SplitWipe;
+        let viewport_margin = if self.state.is_fullscreen { 0 } else { 4 };
+        let viewport_frame = egui::Frame::central_panel(&ctx.style()).inner_margin(viewport_margin);
+        let (viewport_rect, vp_action) = egui::CentralPanel::default()
+            .frame(viewport_frame)
+            .show(ctx, |ui| {
+                render_video_viewport(
+                    ui,
+                    has_visible_video,
+                    can_split,
+                    &mut self.state.split_wipe.split_position,
+                    self.state.split_wipe.orientation,
+                    self.player_a.zoom_factor,
+                )
+            })
+            .inner;
 
-            let tc_a = format_timecode(self.player_a.time_pos);
-            let pos_b = (self.player_a.time_pos - self.coordinator.offset_seconds).max(0.0);
-            let tc_b = format_timecode(pos_b);
-
-            viewport_rect = ui.available_rect_before_wrap();
-
-            let vp_action = render_video_viewport(
-                ui,
-                self.state.file_a.as_ref(),
-                self.state.file_b.as_ref(),
-                self.state.is_compare_mode,
-                self.state.compare_layout,
-                &mut self.state.split_wipe.split_position,
-                self.state.split_wipe.orientation,
-                self.player_a.zoom_factor,
-                &tc_a,
-                &tc_b,
-                self.state.preview_tex_a.as_ref(),
-                self.state.preview_tex_b.as_ref(),
-            );
-
-            if let Some(step) = vp_action.zoom_delta {
-                let _ = self.player_a.adjust_zoom(step);
-                if self.state.linked_zoom && self.player_b.is_loaded {
-                    let _ = self.player_b.adjust_zoom(step);
-                }
-                let zoom_pct = (self.player_a.zoom_factor * 100.0).round() as i32;
-                self.state.status_message = format!("Zoom: {}%", zoom_pct);
+        if vp_action.open_video_a {
+            self.browse_file_a();
+        }
+        if let Some(step) = vp_action.zoom_delta {
+            let _ = self.player_a.adjust_zoom(step);
+            if self.state.linked_zoom && self.player_b.is_loaded {
+                let _ = self.player_b.adjust_zoom(step);
             }
-            if let Some((dx, dy)) = vp_action.pan_delta {
-                let _ = self.player_a.set_pan(self.player_a.pan_x + dx, self.player_a.pan_y + dy);
-                if self.state.linked_zoom && self.player_b.is_loaded {
-                    let _ = self.player_b.set_pan(self.player_b.pan_x + dx, self.player_b.pan_y + dy);
-                }
+            let zoom_pct = (self.player_a.zoom_factor * 100.0).round() as i32;
+            self.state.status_message = format!("Zoom: {}%", zoom_pct);
+        }
+        if let Some((dx, dy)) = vp_action.pan_delta {
+            let _ = self.player_a.set_pan(self.player_a.pan_x + dx, self.player_a.pan_y + dy);
+            if self.state.linked_zoom && self.player_b.is_loaded {
+                let _ = self.player_b.set_pan(self.player_b.pan_x + dx, self.player_b.pan_y + dy);
             }
-            if vp_action.reset_zoom {
-                let _ = self.player_a.reset_zoom();
-                if self.state.linked_zoom && self.player_b.is_loaded {
-                    let _ = self.player_b.reset_zoom();
-                }
-                self.state.status_message = "Zoom reset to 100% (Fit Window)".to_string();
+        }
+        if vp_action.reset_zoom {
+            let _ = self.player_a.reset_zoom();
+            if self.state.linked_zoom && self.player_b.is_loaded {
+                let _ = self.player_b.reset_zoom();
             }
-        });
+        }
 
         // Sync VideoHost child HWND layout
         if let Some(host) = &mut self.video_host {
-            let has_video = self.state.file_a.is_some() || self.state.file_b.is_some();
-
-            if !has_video || viewport_rect.width() <= 1.0 || viewport_rect.height() <= 1.0 {
+            if !has_visible_video || viewport_rect.width() <= 1.0 || viewport_rect.height() <= 1.0 {
                 host.hide_all();
             } else {
                 let scale = ctx.pixels_per_point();
@@ -1194,7 +1165,7 @@ impl eframe::App for LumieApp {
                 let px_w = ((viewport_rect.max.x * scale).ceil() - px_x as f32).max(1.0) as i32;
                 let px_h = ((viewport_rect.max.y * scale).ceil() - px_y as f32).max(1.0) as i32;
 
-                if !self.state.is_compare_mode || self.state.file_b.is_none() {
+                if !showing_video_b {
                     host.clear_clip_a();
                     host.clear_clip_b();
                     host.set_geometry_a(px_x, px_y, px_w, px_h, self.state.file_a.is_some());

@@ -40,3 +40,25 @@ fn test_render_context_init() {
         // Returns error because dummy_get_proc_address returns null, but proves API compiles and runs!
     }
 }
+
+#[test]
+fn active_video_viewport_leaves_painting_to_native_windows() {
+    use egui::{Context, Id, Pos2, RawInput, Rect, Shape, Ui, UiBuilder, vec2};
+    use lumie_player::state::split_wipe::SplitOrientation;
+    use lumie_player::ui::render_video_viewport;
+
+    let bounds = Rect::from_min_size(Pos2::ZERO, vec2(640.0, 360.0));
+    for has_visible_video in [false, true] {
+        let ctx = Context::default();
+        let input = RawInput { screen_rect: Some(bounds), ..Default::default() };
+        let output = ctx.run(input, |ctx| {
+            let mut ui = Ui::new(ctx.clone(), Id::new("video"), UiBuilder::new().max_rect(bounds));
+            let (rect, _) = render_video_viewport(
+                &mut ui, has_visible_video, false, &mut 0.5, SplitOrientation::Vertical, 1.0,
+            );
+            assert_eq!(rect, bounds);
+        });
+        let paints_viewport = output.shapes.iter().any(|shape| !matches!(shape.shape, Shape::Noop));
+        assert_eq!(paints_viewport, !has_visible_video);
+    }
+}

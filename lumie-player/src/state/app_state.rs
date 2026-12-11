@@ -42,8 +42,6 @@ pub struct AppState {
     // Screenshot capture automation
     pub screenshot_path: Option<String>,
     pub screenshot_frame_counter: u32,
-    pub preview_tex_a: Option<egui::TextureHandle>,
-    pub preview_tex_b: Option<egui::TextureHandle>,
 }
 
 impl Default for AppState {
@@ -74,8 +72,6 @@ impl Default for AppState {
             recording_hotkey_action: None,
             screenshot_path: None,
             screenshot_frame_counter: 0,
-            preview_tex_a: None,
-            preview_tex_b: None,
         }
     }
 }
