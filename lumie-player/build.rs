@@ -49,7 +49,7 @@ fn main() {
         res.set_icon(icon_path.to_str().unwrap());
         res.set("ProductName", "LumiePlayer");
         res.set("FileDescription", "LumiePlayer - Video Inspection & Comparison");
-        res.set("LegalCopyright", "Copyright (c) 2026 LumiePlayer (Internal Use Only)");
+        res.set("LegalCopyright", "Copyright (c) 2026 LumiePlayer contributors. GPL-3.0-or-later.");
         if let Err(e) = res.compile() {
             panic!("FAILED TO COMPILE WINDOWS RESOURCE: {}", e);
         }

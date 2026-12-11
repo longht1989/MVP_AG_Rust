@@ -97,7 +97,7 @@ pub fn render_metadata_dialog(
         ui.horizontal(|ui| {
             ui.label(RichText::new("LumiePlayer v0.1.0").size(11.0).color(Color32::from_rgb(161, 161, 170)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new("[!] Chỉ lưu hành nội bộ (Internal Use Only)").size(11.0).color(Color32::from_rgb(234, 179, 8)));
+                ui.label(RichText::new("GPL-3.0-or-later").size(11.0).color(Color32::from_rgb(234, 179, 8)));
             });
         });
     };

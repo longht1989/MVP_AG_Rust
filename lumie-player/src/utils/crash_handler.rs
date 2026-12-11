@@ -222,7 +222,7 @@ fn write_crash_log(category: &str, details: &str, backtrace: &Backtrace) -> Opti
          Thời gian phát sinh:    {}\n\
          Phân loại sự cố:        {}\n\
          Ứng dụng:               LumiePlayer v0.1.0 (Native Rust Edition)\n\
-         Mục đích sử dụng:       LƯU HÀNH NỘI BỘ (PROPRIETARY - INTERNAL USE ONLY)\n\
+         Giấy phép:             GPL-3.0-or-later\n\
          Hệ điều hành:           Windows x86_64\n\
          \n\
          --------------------------------------------------------------------------------\n\

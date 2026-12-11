@@ -29,7 +29,7 @@ pub fn render_about_dialog(
         ui.label("Ứng dụng xem trước và so sánh video chất lượng cao theo từng frame (Frame-by-Frame).");
         ui.add_space(4.0);
 
-        // Internal License Notice Box
+        // License notice
         egui::Frame::NONE
             .fill(Color32::from_rgb(45, 42, 35))
             .stroke(egui::Stroke::new(1.0_f32, MONOKAI_YELLOW))
@@ -37,13 +37,12 @@ pub fn render_about_dialog(
             .corner_radius(4.0)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("[!] CHỈ LƯU HÀNH NỘI BỘ (INTERNAL USE ONLY)").strong().color(MONOKAI_YELLOW));
+                    ui.label(RichText::new("GPL-3.0-or-later").strong().color(MONOKAI_YELLOW));
                 });
                 ui.label(
                     RichText::new(
-                        "Bản quyền (c) 2026. Mọi quyền được bảo lưu.\n\
-                         Phần mềm là tài sản trí tuệ độc quyền và mật. Nghiêm cấm sao chép, trích xuất, chia sẻ ra ngoài,\n\
-                         đăng tải kho lưu trữ công cộng hoặc thương mại hóa dưới mọi hình thức."
+                        "Bản quyền (c) 2026, các tác giả LumiePlayer.\n\
+                         Bạn có thể sử dụng, sửa đổi và phân phối theo GNU GPL phiên bản 3 hoặc mới hơn."
                     ).size(11.5).color(MONOKAI_FG)
                 );
             });
@@ -120,7 +119,8 @@ pub fn render_about_dialog(
                     // Rows
                     let licenses = [
                         ("Google Roboto Font", "Apache-2.0", "Font chữ chuẩn hiển thị tiếng Việt & giao diện UI"),
-                        ("libmpv / libmpv-sys", "LGPL-2.1 / GPL-2.0+", "Nhân phát video giải mã phần cứng D3D11 (Dynamic Link)"),
+                        ("libmpv", "GPL (xem thông báo đi kèm)", "Nhân phát video giải mã phần cứng D3D11"),
+                        ("libmpv-sys", "LGPL-2.1", "Binding Rust cho libmpv"),
                         ("FFmpeg & ffprobe", "GPL-3.0", "Trích xuất waveform & metadata (CLI Subprocess)"),
                         ("egui / eframe", "MIT OR Apache-2.0", "Khung giao diện đồ họa tức thì (Immediate GUI)"),
                         ("glow / egui_glow", "MIT / Apache / Zlib", "Trình kết xuất đồ họa OpenGL"),

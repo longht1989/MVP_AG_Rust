@@ -38,4 +38,4 @@ cargo build --release
 ```
 
 ## Giấy phép (License)
-**Proprietary & Confidential - Lưu hành nội bộ**. Xem chi tiết tại tệp `LICENSE` ở thư mục gốc.
+LumiePlayer được cấp phép theo **GPL-3.0-or-later**. Xem [LICENSE](../LICENSE) và [giấy phép bên thứ ba](../THIRD_PARTY_LICENSES.md).
