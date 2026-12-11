@@ -462,6 +462,50 @@ impl Drop for VideoHost {
     }
 }
 
+/// Opens a command menu at a point in the parent window's client area.
+pub fn show_toolbar_popup(
+    parent: HWND,
+    client_anchor: [i32; 2],
+    entries: &[(String, bool)],
+) -> Option<usize> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, CreatePopupMenu, DestroyMenu, MF_CHECKED, MF_STRING,
+        TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu,
+    };
+
+    let mut anchor = POINT { x: client_anchor[0], y: client_anchor[1] };
+    unsafe {
+        if parent.is_null() || ClientToScreen(parent, &mut anchor) == 0 {
+            return None;
+        }
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return None;
+        }
+        for (index, (label, checked)) in entries.iter().enumerate() {
+            let label: Vec<u16> = label.encode_utf16().chain(std::iter::once(0)).collect();
+            let flags = MF_STRING | if *checked { MF_CHECKED } else { 0 };
+            if AppendMenuW(menu, flags, index + 1, label.as_ptr()) == 0 {
+                DestroyMenu(menu);
+                return None;
+            }
+        }
+        let command = TrackPopupMenu(
+            menu,
+            TPM_NONOTIFY | TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN,
+            anchor.x,
+            anchor.y,
+            0,
+            parent,
+            ptr::null(),
+        );
+        DestroyMenu(menu);
+        (command as usize).checked_sub(1).filter(|index| *index < entries.len())
+    }
+}
+
 /// Displays a native Win32 popup context menu on top of the video HWNDs.
 /// Because it is a top-level popup window (#32768), it floats above all child HWNDs (mpv D3D surface).
 #[cfg(windows)]

@@ -68,6 +68,7 @@ fn setup_custom_fonts(ctx: &egui::Context) {
 }
 
 pub struct LumieApp {
+    brand_icon: egui::TextureHandle,
     state: AppState,
     player_a: MpvController,
     player_b: MpvController,
@@ -88,9 +89,21 @@ pub struct LumieApp {
 }
 
 impl LumieApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, initial_args: Vec<String>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        initial_args: Vec<String>,
+        icon: &egui::IconData,
+    ) -> Self {
         setup_custom_fonts(&cc.egui_ctx);
         crate::ui::theme::setup_monokai_theme(&cc.egui_ctx);
+        let brand_icon = cc.egui_ctx.load_texture(
+            "lumieplayer-logo",
+            egui::ColorImage::from_rgba_unmultiplied(
+                [icon.width as usize, icon.height as usize],
+                &icon.rgba,
+            ),
+            egui::TextureOptions::LINEAR,
+        );
 
         let tokio_rt = Runtime::new().expect("Failed to initialize tokio runtime");
         let (async_tx, async_rx) = unbounded();
@@ -124,6 +137,7 @@ impl LumieApp {
         }
 
         let mut app = Self {
+            brand_icon,
             state,
             player_a,
             player_b,
@@ -548,6 +562,66 @@ impl LumieApp {
         }
     }
 
+    fn execute_toolbar_command(&mut self, ctx: &egui::Context, command: ToolbarCommand) {
+        match command {
+            ToolbarCommand::Shortcut(action) => self.execute_action(ctx, action),
+            ToolbarCommand::LoadFolder => self.browse_folder(),
+            ToolbarCommand::AddFiles => self.browse_playlist_files(),
+            ToolbarCommand::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            ToolbarCommand::ResetZoom => {
+                let _ = self.player_a.reset_zoom();
+                if self.state.linked_zoom && self.player_b.is_loaded {
+                    let _ = self.player_b.reset_zoom();
+                }
+                self.state.status_message = "Zoom reset to 100% (Fit Window)".to_string();
+            }
+            ToolbarCommand::Single => self.set_compare_mode(false),
+            ToolbarCommand::Compare(layout) => {
+                self.state.compare_layout = layout;
+                self.set_compare_mode(true);
+            }
+            ToolbarCommand::About => self.state.show_about_dialog = true,
+            ToolbarCommand::PlaybackSpeed(speed) => {
+                let _ = self.coordinator.set_speed(speed, &mut self.player_a, &mut self.player_b);
+            }
+        }
+    }
+
+    fn set_compare_mode(&mut self, enabled: bool) {
+        if self.state.is_compare_mode == enabled {
+            return;
+        }
+        self.state.is_compare_mode = enabled;
+        let mode = if enabled { ViewMode::Compare } else { ViewMode::Single };
+        let _ = self.coordinator.set_view_mode(mode, &mut self.player_a, &mut self.player_b);
+    }
+
+    fn browse_folder(&mut self) {
+        if let Some(folder) = rfd::FileDialog::new()
+            .set_title("Chọn thư mục video (Tự động đồng bộ)")
+            .pick_folder()
+        {
+            self.import_folder(&folder);
+        }
+    }
+
+    fn browse_playlist_files(&mut self) {
+        if let Some(paths) = rfd::FileDialog::new()
+            .set_title("Add Videos to Playlist")
+            .add_filter("Video Files", &["mp4", "mov", "mkv", "avi", "webm", "flv", "wmv", "ts"])
+            .pick_files()
+        {
+            for path in paths {
+                let path = path.to_string_lossy();
+                if !self.state.playlist.iter().any(|item| item.file_path == path) {
+                    self.state.playlist.push(MediaItem::new(path.as_ref()));
+                    self.probe_playlist_item(&path);
+                }
+            }
+            self.save_playlist_to_settings();
+        }
+    }
+
     fn handle_drag_and_drop(&mut self, ctx: &egui::Context) {
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
         if dropped.is_empty() {
@@ -834,57 +908,17 @@ impl eframe::App for LumieApp {
 
         // Top Panel: Toolbar + Compare Controls
         egui::TopBottomPanel::top("top_toolbar").show(ctx, |ui| {
-            let toolbar_action = render_toolbar(
+            let parent = self.video_host.as_ref().map_or(std::ptr::null_mut(), |host| host.parent_hwnd);
+            if let Some(command) = render_toolbar(
                 ui,
-                self.state.is_compare_mode,
-                self.state.compare_layout,
-                self.state.is_waveform_visible,
-                self.state.is_playlist_visible,
-                self.state.file_a.is_some(),
-                self.state.file_b.is_some(),
+                parent,
+                &self.brand_icon,
+                &self.state,
+                &self.hotkey_mgr,
                 self.player_a.zoom_factor,
-                self.state.is_fullscreen,
-            );
-
-            if toolbar_action.reset_zoom {
-                let _ = self.player_a.reset_zoom();
-                if self.state.linked_zoom && self.player_b.is_loaded {
-                    let _ = self.player_b.reset_zoom();
-                }
-                self.state.status_message = "Zoom reset to 100% (Fit Window)".to_string();
-            }
-
-            if toolbar_action.open_file_a {
-                self.browse_file_a();
-            }
-            if toolbar_action.open_file_b {
-                self.browse_file_b();
-            }
-            if toolbar_action.toggle_compare {
-                self.state.is_compare_mode = !self.state.is_compare_mode;
-                let mode = if self.state.is_compare_mode { ViewMode::Compare } else { ViewMode::Single };
-                let _ = self.coordinator.set_view_mode(mode, &mut self.player_a, &mut self.player_b);
-            }
-            if let Some(layout) = toolbar_action.set_compare_layout {
-                self.state.compare_layout = layout;
-            }
-            if toolbar_action.toggle_waveform {
-                self.state.is_waveform_visible = !self.state.is_waveform_visible;
-            }
-            if toolbar_action.toggle_playlist {
-                self.state.is_playlist_visible = !self.state.is_playlist_visible;
-            }
-            if toolbar_action.open_metadata {
-                self.state.show_metadata_dialog = true;
-            }
-            if toolbar_action.open_about {
-                self.state.show_about_dialog = true;
-            }
-            if toolbar_action.open_hotkey_settings {
-                self.state.show_hotkey_dialog = true;
-            }
-            if toolbar_action.toggle_fullscreen {
-                self.toggle_fullscreen(ctx);
+                &self.coordinator,
+            ) {
+                self.execute_toolbar_command(ctx, command);
             }
 
             if self.state.is_compare_mode {
@@ -1043,32 +1077,14 @@ impl eframe::App for LumieApp {
                         self.state.status_message = status;
                     }
                     if playlist_action.add_folder {
-                        if let Some(folder) = rfd::FileDialog::new()
-                            .set_title("Chọn thư mục video (Tự động đồng bộ)")
-                            .pick_folder()
-                        {
-                            self.import_folder(&folder);
-                        }
+                        self.browse_folder();
                     }
                     if playlist_action.clear_watched_folder {
                         self.state.watched_folder = None;
                         self.state.status_message = "Đã dừng tự động đồng bộ thư mục".to_string();
                     }
                     if playlist_action.add_files {
-                        if let Some(paths) = rfd::FileDialog::new()
-                            .set_title("Add Videos to Playlist")
-                            .add_filter("Video Files", &["mp4", "mov", "mkv", "avi", "webm", "flv", "wmv", "ts"])
-                            .pick_files()
-                        {
-                            for p in paths {
-                                let path_str = p.to_string_lossy().to_string();
-                                if !self.state.playlist.iter().any(|item| item.file_path == path_str) {
-                                    self.state.playlist.push(MediaItem::new(&path_str));
-                                    self.probe_playlist_item(&path_str);
-                                }
-                            }
-                            self.save_playlist_to_settings();
-                        }
+                        self.browse_playlist_files();
                     }
                     if playlist_action.clear_playlist {
                         self.state.playlist.clear();

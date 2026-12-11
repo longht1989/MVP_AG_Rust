@@ -16,21 +16,21 @@ fn main() -> eframe::Result<()> {
 
     let args: Vec<String> = std::env::args().collect();
 
-    let icon_data = load_icon();
+    let icon_data = std::sync::Arc::new(load_icon());
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("LumiePlayer")
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([800.0, 500.0])
-            .with_icon(icon_data),
+            .with_icon(icon_data.clone()),
         ..Default::default()
     };
 
     eframe::run_native(
         "LumiePlayer",
         options,
-        Box::new(move |cc| Ok(Box::new(LumieApp::new(cc, args)))),
+        Box::new(move |cc| Ok(Box::new(LumieApp::new(cc, args, &icon_data)))),
     )
 }
 
