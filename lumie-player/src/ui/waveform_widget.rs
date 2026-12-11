@@ -66,6 +66,7 @@ pub fn render_waveform(
     loop_start: Option<f64>,
     loop_end: Option<f64>,
     height: f32,
+    empty_message: &str,
 ) -> WaveformAction {
     let mut action = WaveformAction {
         seek_to: None,
@@ -199,16 +200,16 @@ pub fn render_waveform(
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            "No audio waveform available",
+            empty_message,
             egui::FontId::proportional(12.0),
             MONOKAI_MUTED,
         );
         return action;
     }
 
-    // Symmetrical Mirrored Waveform
-    let played_color = MONOKAI_GREEN; // Monokai Green #A6E22E
-    let unplayed_color = MONOKAI_MUTED; // Monokai Muted Olive #75715E
+    // One mono waveform, mirrored around its center line.
+    let played_color = MONOKAI_FG.gamma_multiply(0.85);
+    let unplayed_color = MONOKAI_FG.gamma_multiply(0.52);
     let center_y = rect.center().y;
     let max_half_h = (rect.height() / 2.0) - 4.0;
 
@@ -268,7 +269,7 @@ pub fn render_waveform(
     }
 
     // Playhead Cap (Monokai Cyan) + Vertical Guide Line
-    draw_playhead_cap(&painter, played_x, rect.top(), rect.bottom(), MONOKAI_CYAN);
+    draw_playhead_cap(&painter, played_x, rect.top(), rect.bottom(), MONOKAI_GREEN);
 
     // Hover Cursor & Timecode Preview Tooltip (Playhead priority over Loop A-B)
     if response.hovered() && !response.dragged() {

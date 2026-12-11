@@ -1,3 +1,4 @@
+use super::controls::{control_button, dialog_panel};
 use egui::{Color32, Context, Grid, Key, RichText, ScrollArea, ViewportBuilder, ViewportId, Window};
 use crate::services::hotkey_manager::{egui_key_to_str, HotkeyManager};
 use crate::ui::theme::*;
@@ -58,7 +59,7 @@ pub fn render_hotkey_dialog(
                 ui.horizontal(|ui| {
                     ui.heading("Keyboard Shortcuts");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Close [Esc]").clicked() {
+                        if ui.add(control_button("Close")).on_hover_text("Close [Esc]").clicked() {
                             *is_open = false;
                         }
                         if ui.button("Reset All to Defaults").clicked() {
@@ -129,11 +130,11 @@ pub fn render_hotkey_dialog(
                     *is_open = false;
                 }
 
-                egui::CentralPanel::default().show(ctx, |ui| {
+                dialog_panel(ctx).show(ctx, |ui| {
                     ui.horizontal(|ui| {
                         ui.heading("Keyboard Shortcuts");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Close [Esc]").clicked() {
+                            if ui.add(control_button("Close")).on_hover_text("Close [Esc]").clicked() {
                                 *is_open = false;
                             }
                             if ui.button("Reset All to Defaults").clicked() {

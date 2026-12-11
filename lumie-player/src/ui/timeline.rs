@@ -1,17 +1,9 @@
-use egui::{Color32, Pos2, Rect, RichText, Sense, Slider, Stroke, Ui, Vec2};
-use crate::services::playback_coord::LoopMode;
+use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use crate::ui::theme::*;
-use crate::utils::timecode::{calculate_frame, calculate_total_frames, format_timecode};
+use crate::utils::timecode::{calculate_frame, format_timecode};
 
 pub struct TimelineAction {
     pub seek_to: Option<f64>,
-    pub toggle_play: bool,
-    pub step_forward: bool,
-    pub step_backward: bool,
-    pub toggle_loop_mode: bool,
-    pub toggle_mute: bool,
-    pub set_speed: Option<f64>,
-    pub open_jump_dialog: bool,
     pub update_loop_range: Option<(Option<f64>, Option<f64>)>,
 }
 
@@ -103,7 +95,7 @@ pub fn resolve_timeline_hit_target(
     }
 }
 
-/// Draws the tapered NLE Playhead Cap in Monokai Cyan connected to the crisp vertical playhead line.
+/// Draws the tapered NLE Playhead Cap connected to the crisp vertical playhead line.
 pub fn draw_playhead_cap(
     painter: &egui::Painter,
     played_x: f32,
@@ -115,10 +107,10 @@ pub fn draw_playhead_cap(
     let body_h = 10.0;
     let tip_h = 5.0;
 
-    // Vertical white guide line dropping from the cap tip
+    // Vertical guide line dropping from the cap tip
     painter.line_segment(
         [Pos2::new(played_x, cap_top + body_h + tip_h - 1.0), Pos2::new(played_x, line_bottom)],
-        Stroke::new(2.0_f32, Color32::WHITE),
+        Stroke::new(1.0_f32, cap_color),
     );
 
     // Tapered shield / pentagon cap
@@ -136,29 +128,57 @@ pub fn draw_playhead_cap(
     ));
 }
 
+fn draw_time_ruler(painter: &egui::Painter, rect: Rect, track_y: f32, duration: f64) {
+    if !duration.is_finite() || duration <= 0.0 || rect.width() < 96.0 {
+        return;
+    }
+
+    let preferred_seconds = duration / f64::from((rect.width() / 95.0).max(1.0));
+    let step = [0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0,
+        120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0]
+        .into_iter()
+        .find(|step| *step >= preferred_seconds)
+        .unwrap_or(preferred_seconds);
+    let subdivisions = 5;
+    let tick_step = step / f64::from(subdivisions);
+    let tick_count = (duration / tick_step).floor() as usize;
+    let label_font = egui::FontId::monospace(10.0);
+
+    for index in 0..=tick_count {
+        let seconds = index as f64 * tick_step;
+        let x = rect.left() + (seconds / duration) as f32 * rect.width();
+        let major = index % subdivisions as usize == 0;
+        let height = if major { 6.0 } else { 3.0 };
+        let color = if major { MONOKAI_FG.gamma_multiply(0.5) } else { MONOKAI_BORDER };
+        painter.line_segment(
+            [Pos2::new(x, track_y - height - 1.0), Pos2::new(x, track_y - 1.0)],
+            Stroke::new(1.0_f32, color),
+        );
+        if major && x <= rect.right() - 58.0 {
+            let time = format_timecode(seconds);
+            let label = if step < 1.0 { time.as_str() } else { time.split('.').next().unwrap_or(&time) };
+            painter.text(
+                Pos2::new(x + 2.0, track_y + 13.0),
+                egui::Align2::LEFT_TOP,
+                label,
+                label_font.clone(),
+                MONOKAI_FG.gamma_multiply(0.75),
+            );
+        }
+    }
+}
+
 pub fn render_timeline(
     ui: &mut Ui,
     position: f64,
     duration: f64,
     fps: f64,
-    is_playing: bool,
-    is_muted: bool,
-    volume: &mut f64,
-    speed: f64,
-    loop_mode: LoopMode,
     loop_start: Option<f64>,
     loop_end: Option<f64>,
     time_format: &str,
 ) -> TimelineAction {
     let mut action = TimelineAction {
         seek_to: None,
-        toggle_play: false,
-        step_forward: false,
-        step_backward: false,
-        toggle_loop_mode: false,
-        toggle_mute: false,
-        set_speed: None,
-        open_jump_dialog: false,
         update_loop_range: None,
     };
 
@@ -167,7 +187,7 @@ pub fn render_timeline(
         let total_dur = duration.max(0.001);
         let progress = (position / total_dur).clamp(0.0, 1.0) as f32;
 
-        let desired_size = Vec2::new(ui.available_width(), 42.0);
+        let desired_size = Vec2::new(ui.available_width(), 54.0);
         let (rect, response) = ui.allocate_exact_size(desired_size, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
 
@@ -177,9 +197,9 @@ pub fn render_timeline(
 
         let curr_time_str = if time_format == "Frames" {
             let f = calculate_frame(position, fps);
-            format!("[F:{}]", f)
+            format!("F: {f}")
         } else {
-            format!("[{}]", format_timecode(position))
+            format_timecode(position)
         };
         let badge_w = 88.0;
         let badge_h = 16.0;
@@ -297,22 +317,7 @@ pub fn render_timeline(
         let track_h = 6.0;
         let track_rect = Rect::from_min_size(Pos2::new(rect.left(), track_y), Vec2::new(rect.width(), track_h));
 
-        // Time ticks ruler (upper section)
-        let num_ticks = 20;
-        for i in 0..=num_ticks {
-            let tick_x = rect.left() + (i as f32 / num_ticks as f32) * rect.width();
-            let is_major = i % 5 == 0;
-            let tick_h = if is_major { 8.0 } else { 4.0 };
-            let tick_color = if is_major {
-                MONOKAI_MUTED
-            } else {
-                MONOKAI_BORDER
-            };
-            painter.line_segment(
-                [Pos2::new(tick_x, track_y - 2.0 - tick_h), Pos2::new(tick_x, track_y - 2.0)],
-                Stroke::new(1.0_f32, tick_color),
-            );
-        }
+        draw_time_ruler(&painter, rect, track_y, duration);
 
         // Background Track (unplayed)
         painter.rect_filled(track_rect, 3.0, MONOKAI_HIGHLIGHT);
@@ -321,7 +326,7 @@ pub fn render_timeline(
         let played_width = progress * rect.width();
         if played_width > 0.0 {
             let played_rect = Rect::from_min_size(Pos2::new(rect.left(), track_y), Vec2::new(played_width, track_h));
-            painter.rect_filled(played_rect, 3.0, MONOKAI_CYAN);
+            painter.rect_filled(played_rect, 3.0, MONOKAI_GREEN.gamma_multiply(0.65));
         }
 
         // --- Prominent Mark A-B Loop Range & Markers (Drawn on top of progress track) ---
@@ -336,7 +341,7 @@ pub fn render_timeline(
                         Pos2::new(start_x, track_y - 2.0),
                         Pos2::new(end_x, track_y + track_h + 2.0),
                     );
-                    painter.rect_filled(loop_rect, 2.0, Color32::from_rgba_unmultiplied(230, 219, 116, 110));
+                    painter.rect_filled(loop_rect, 2.0, MONOKAI_YELLOW.gamma_multiply(0.36));
 
                     // Top & bottom bounding lines for the active loop region
                     painter.line_segment([Pos2::new(start_x, track_y - 2.0), Pos2::new(end_x, track_y - 2.0)], Stroke::new(1.5_f32, MONOKAI_YELLOW));
@@ -392,16 +397,17 @@ pub fn render_timeline(
         }
 
         // Playhead Cap (Monokai Cyan) + Vertical Guide Line + Adjacent Current Time Badge
-        draw_playhead_cap(&painter, played_x, rect.top(), rect.bottom() - 2.0, MONOKAI_CYAN);
+        draw_playhead_cap(&painter, played_x, rect.top(), track_y + track_h + 7.0, MONOKAI_GREEN);
 
         painter.rect_filled(badge_rect, 3.0, Color32::from_rgba_unmultiplied(39, 40, 34, 240));
-        painter.rect_stroke(badge_rect, 3.0, Stroke::new(1.0_f32, MONOKAI_CYAN), egui::StrokeKind::Outside);
+        painter.rect_filled(badge_rect, 3.0, MONOKAI_WINDOW);
+        painter.rect_stroke(badge_rect, 3.0, Stroke::new(1.0_f32, MONOKAI_GREEN), egui::StrokeKind::Inside);
         painter.text(
             badge_rect.center(),
             egui::Align2::CENTER_CENTER,
             &curr_time_str,
             egui::FontId::monospace(10.5),
-            MONOKAI_CYAN,
+            MONOKAI_FG,
         );
 
         // Hover Cursor & Timecode Preview Tooltip (Playhead priority over Loop A-B)
@@ -438,105 +444,8 @@ pub fn render_timeline(
             }
         }
 
-        ui.add_space(2.0);
 
-        // --- Row 2: Control buttons, Timecode Display, Audio VU Meter ---
-        ui.horizontal(|ui| {
-            // Play / Pause (Monochrome NLE glyphs)
-            let play_glyph = if is_playing { "⏸" } else { "▶" };
-            if ui.button(RichText::new(play_glyph).size(14.0).strong().color(MONOKAI_FG)).clicked() {
-                action.toggle_play = true;
-            }
 
-            // Frame backward / forward
-            if ui.button(RichText::new("⏮ 1F").size(11.5).color(MONOKAI_FG)).on_hover_text("Step 1 Frame Backward [←]").clicked() {
-                action.step_backward = true;
-            }
-            if ui.button(RichText::new("1F ⏭").size(11.5).color(MONOKAI_FG)).on_hover_text("Step 1 Frame Forward [→]").clicked() {
-                action.step_forward = true;
-            }
-
-            ui.separator();
-
-            // Total Timecode / Frame display button
-            let curr_frame = calculate_frame(position, fps);
-            let tot_frames = calculate_total_frames(duration, fps);
-
-            let display_text = if time_format == "Frames" {
-                if tot_frames > 0 {
-                    format!("Frame: {} / {}", curr_frame, tot_frames)
-                } else {
-                    format!("Frame: {}", curr_frame)
-                }
-            } else {
-                format!("{} / {}", format_timecode(position), format_timecode(duration))
-            };
-
-            if ui.button(RichText::new(display_text).monospace().strong().color(MONOKAI_FG))
-                .on_hover_text("Click to Jump to Timecode / Frame [Ctrl+G]")
-                .clicked()
-            {
-                action.open_jump_dialog = true;
-            }
-
-            // Loop mode button
-            let loop_label = match loop_mode {
-                LoopMode::Once => "Once",
-                LoopMode::Loop => "Loop",
-            };
-            let loop_color = match loop_mode {
-                LoopMode::Once => MONOKAI_FG,
-                LoopMode::Loop => MONOKAI_GREEN,
-            };
-            if ui.button(RichText::new(loop_label).strong().color(loop_color).size(11.5))
-                .on_hover_text("Toggle Loop Mode [Ctrl+L]")
-                .clicked()
-            {
-                action.toggle_loop_mode = true;
-            }
-
-            // A-B loop status text
-            if let (Some(s), Some(e)) = (loop_start, loop_end) {
-                ui.label(RichText::new(format!("[{:.2}s → {:.2}s]", s, e)).color(MONOKAI_YELLOW).monospace().size(11.0));
-            }
-
-            // Right-aligned controls: Audio Volume, VU Meter, Speed
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // Playback speed buttons
-                for &spd in &[4.0, 2.0, 1.0, 0.5] {
-                    let is_active = (speed - spd).abs() < 0.05;
-                    let text = format!("{}x", spd);
-                    let rich = if is_active {
-                        RichText::new(text).strong().color(MONOKAI_CYAN)
-                    } else {
-                        RichText::new(text).color(MONOKAI_FG)
-                    };
-                    if ui.button(rich).clicked() {
-                        action.set_speed = Some(spd);
-                    }
-                }
-
-                ui.separator();
-
-                // Volume slider with vibrant active trailing fill
-                ui.scope(|ui| {
-                    ui.visuals_mut().selection.bg_fill = MONOKAI_CYAN;
-                    let vol_slider = Slider::new(volume, 0.0..=100.0)
-                        .show_value(false)
-                        .trailing_fill(true)
-                        .text("");
-                    ui.add_sized([65.0, 14.0], vol_slider);
-                });
-
-                ui.add_space(4.0);
-
-                // Mute / Unmute Button (Monochrome symbol)
-                let mute_symbol = if is_muted || *volume <= 0.0 { "🔇" } else { "🔊" };
-                if ui.button(mute_symbol).on_hover_text("Mute / Unmute [M]").clicked() {
-                    action.toggle_mute = true;
-                }
-            });
-        });
     });
 
     action

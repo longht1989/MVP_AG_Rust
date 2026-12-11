@@ -68,6 +68,8 @@ fn setup_custom_fonts(ctx: &egui::Context) {
 
 pub struct LumieApp {
     brand_icon: egui::TextureHandle,
+    ui_ctx: egui::Context,
+    playlist_rect: Option<egui::Rect>,
     state: AppState,
     player_a: MpvController,
     player_b: MpvController,
@@ -137,6 +139,8 @@ impl LumieApp {
 
         let mut app = Self {
             brand_icon,
+            ui_ctx: cc.egui_ctx.clone(),
+            playlist_rect: None,
             state,
             player_a,
             player_b,
@@ -194,9 +198,11 @@ impl LumieApp {
         let tx = self.async_tx.clone();
         let path_buf = std::path::PathBuf::from(path);
         let path_str = path.to_string();
+        let ctx = self.ui_ctx.clone();
         self.tokio_rt.spawn(async move {
             if let Ok(meta) = ffmpeg.get_metadata(path_buf).await {
                 let _ = tx.send(AsyncEvent::PlaylistItemMetadataLoaded { path: path_str, metadata: meta });
+                ctx.request_repaint();
             }
         });
     }
@@ -253,7 +259,12 @@ impl LumieApp {
     }
 
     pub fn load_video_a(&mut self, path: &str) {
-        if !std::path::Path::new(path).exists() {
+        if !std::path::Path::new(path).is_file() {
+            self.state.status_message = format!("Video A file not found: {path}");
+            return;
+        }
+        if let Err(err) = self.player_a.load_file(path) {
+            self.state.status_message = format!("Could not open Video A: {err}");
             return;
         }
 
@@ -262,7 +273,6 @@ impl LumieApp {
 
         let item = MediaItem::new(path);
         self.state.file_a = Some(item.clone());
-        let _ = self.player_a.load_file(path);
         self.state.status_message = format!("Loaded Video A: {}", item.file_name);
 
         if !self.state.playlist.iter().any(|p| p.file_path.eq_ignore_ascii_case(path)) {
@@ -274,23 +284,29 @@ impl LumieApp {
         let ffmpeg = self.ffmpeg_svc.clone();
         let tx = self.async_tx.clone();
         let path_buf = std::path::PathBuf::from(path);
+        let ctx = self.ui_ctx.clone();
         self.tokio_rt.spawn(async move {
             if let Ok(meta) = ffmpeg.get_metadata(path_buf).await {
                 let _ = tx.send(AsyncEvent::MetadataLoadedA(meta));
+                ctx.request_repaint();
             }
         });
 
     }
 
     pub fn load_video_b(&mut self, path: &str) {
-        if !std::path::Path::new(path).exists() {
+        if !std::path::Path::new(path).is_file() {
+            self.state.status_message = format!("Video B file not found: {path}");
+            return;
+        }
+        let _ = self.player_b.pause();
+        if let Err(err) = self.player_b.load_file(path) {
+            self.state.status_message = format!("Could not open Video B: {err}");
             return;
         }
 
         let item = MediaItem::new(path);
         self.state.file_b = Some(item.clone());
-        let _ = self.player_b.pause();
-        let _ = self.player_b.load_file(path);
         self.state.is_compare_mode = true;
         let _ = self.coordinator.set_view_mode(ViewMode::Compare, &mut self.player_a, &mut self.player_b);
         self.state.status_message = format!("Compare mode active: Video B is {}", item.file_name);
@@ -304,9 +320,11 @@ impl LumieApp {
         let ffmpeg = self.ffmpeg_svc.clone();
         let tx = self.async_tx.clone();
         let path_buf = std::path::PathBuf::from(path);
+        let ctx = self.ui_ctx.clone();
         self.tokio_rt.spawn(async move {
             if let Ok(meta) = ffmpeg.get_metadata(path_buf).await {
                 let _ = tx.send(AsyncEvent::MetadataLoadedB(meta));
+                ctx.request_repaint();
             }
         });
 
@@ -654,7 +672,7 @@ impl LumieApp {
         let screen_rect = ctx.screen_rect();
 
         let is_over_playlist = self.state.is_playlist_visible
-            && hover_pos.map_or(false, |pos| pos.x >= screen_rect.max.x - 270.0);
+            && hover_pos.zip(self.playlist_rect).is_some_and(|(pos, panel)| panel.contains(pos));
 
         if is_over_playlist {
             for path in video_paths {
@@ -724,6 +742,18 @@ impl eframe::App for LumieApp {
         self.player_a.poll_events();
         self.player_b.poll_events();
 
+        if let Some(error) = self.player_a.playback_error.take()
+            && let Some(file) = self.state.file_a.take()
+        {
+            self.state.status_message = format!("Could not play {} (mpv error {error})", file.file_name);
+        }
+        if let Some(error) = self.player_b.playback_error.take()
+            && let Some(file) = self.state.file_b.take()
+        {
+            self.state.status_message = format!("Could not play {} (mpv error {error})", file.file_name);
+            self.set_compare_mode(false);
+        }
+
         if !compare_ready && self.player_a.is_loaded && self.player_b.is_loaded {
             let _ = self.coordinator.align_video_b(&self.player_a, &mut self.player_b);
         } else {
@@ -734,7 +764,7 @@ impl eframe::App for LumieApp {
         while let Ok(ev) = self.async_rx.try_recv() {
             match ev {
                 AsyncEvent::MetadataLoadedA(meta) => {
-                    if let Some(f) = &mut self.state.file_a {
+                    if let Some(f) = self.state.file_a.as_mut().filter(|file| file.file_path == meta.file_path) {
                         f.resolution = meta.resolution();
                         f.fps_text = meta.fps_text();
                         f.codec = meta.video_codec.clone();
@@ -743,7 +773,7 @@ impl eframe::App for LumieApp {
                     }
                 }
                 AsyncEvent::MetadataLoadedB(meta) => {
-                    if let Some(f) = &mut self.state.file_b {
+                    if let Some(f) = self.state.file_b.as_mut().filter(|file| file.file_path == meta.file_path) {
                         f.resolution = meta.resolution();
                         f.fps_text = meta.fps_text();
                         f.codec = meta.video_codec.clone();
@@ -769,6 +799,9 @@ impl eframe::App for LumieApp {
                 }
                 AsyncEvent::WatchedFolderSync { added, removed } => {
                     let mut changed = false;
+                    let selection_path = self.state.selected_playlist_index
+                        .and_then(|index| self.state.playlist.get(index))
+                        .map(|item| item.file_path.clone());
 
                     // Remove deleted files from playlist
                     for r_path in &removed {
@@ -802,6 +835,9 @@ impl eframe::App for LumieApp {
                     }
 
                     if changed {
+                        self.state.selected_playlist_index = selection_path.as_ref()
+                            .and_then(|path| self.state.playlist.iter().position(|item| &item.file_path == path));
+                        self.state.scroll_to_selected = self.state.selected_playlist_index.is_some();
                         self.save_playlist_to_settings();
                         if !added.is_empty() {
                             self.state.status_message = format!(
@@ -828,6 +864,7 @@ impl eframe::App for LumieApp {
                     .map(|p| std::path::PathBuf::from(&p.file_path))
                     .collect();
                 let tx = self.async_tx.clone();
+                let ctx = ctx.clone();
 
                 self.tokio_rt.spawn(async move {
                     if !watched_dir.is_dir() {
@@ -870,6 +907,7 @@ impl eframe::App for LumieApp {
 
                     if !added.is_empty() || !removed.is_empty() {
                         let _ = tx.send(AsyncEvent::WatchedFolderSync { added, removed });
+                        ctx.request_repaint();
                     }
                 });
             }
@@ -949,6 +987,13 @@ impl eframe::App for LumieApp {
         egui::TopBottomPanel::bottom("bottom_controls").show(ctx, |ui| {
             if self.state.is_waveform_visible {
                 self.update_active_waveform(ctx);
+            }
+            if self.state.is_waveform_visible && let Some(path) = &self.waveform_path {
+                let empty_message = if self.waveform_pending.contains(path) {
+                    "Preparing waveform..."
+                } else {
+                    "No audio waveform available"
+                };
                 let wf_action = render_waveform(
                     ui,
                     &self.state.waveform_data,
@@ -957,7 +1002,8 @@ impl eframe::App for LumieApp {
                     self.player_a.duration,
                     self.coordinator.loop_start,
                     self.coordinator.loop_end,
-                    55.0,
+                    46.0,
+                    empty_message,
                 );
                 if let Some(seek_to) = wf_action.seek_to {
                     let _ = self.coordinator.seek(seek_to, true, &mut self.player_a, &mut self.player_b);
@@ -981,11 +1027,6 @@ impl eframe::App for LumieApp {
                 self.player_a.time_pos,
                 self.player_a.duration,
                 self.player_a.fps,
-                !self.player_a.is_paused,
-                self.coordinator.is_muted,
-                &mut self.coordinator.master_volume,
-                self.coordinator.playback_speed,
-                self.coordinator.loop_mode,
                 self.coordinator.loop_start,
                 self.coordinator.loop_end,
                 &self.state.time_display_format,
@@ -1005,56 +1046,39 @@ impl eframe::App for LumieApp {
                     self.state.status_message = format!("Loop Out (B): {:.3}s", e);
                 }
             }
-            if timeline_action.toggle_play {
-                let _ = self.coordinator.toggle_play_pause(&mut self.player_a, &mut self.player_b);
-            }
-            if timeline_action.step_forward {
-                let _ = self.coordinator.frame_step_forward(&mut self.player_a, &mut self.player_b);
-            }
-            if timeline_action.step_backward {
-                let _ = self.coordinator.frame_step_backward(&mut self.player_a, &mut self.player_b);
-            }
-            if timeline_action.toggle_loop_mode {
-                self.coordinator.loop_mode = match self.coordinator.loop_mode {
-                    LoopMode::Once => LoopMode::Loop,
-                    LoopMode::Loop => LoopMode::Once,
-                };
-            }
-            if timeline_action.toggle_mute {
-                let muted = !self.coordinator.is_muted;
-                let _ = self.coordinator.set_mute(muted, &mut self.player_a, &mut self.player_b);
-            }
-            if let Some(speed) = timeline_action.set_speed {
-                let _ = self.coordinator.set_speed(speed, &mut self.player_a, &mut self.player_b);
-            }
-            if timeline_action.open_jump_dialog {
-                self.state.show_jump_dialog = true;
-            }
-
-            ui.add_space(2.0);
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(&self.state.status_message).color(MONOKAI_FG).weak().size(11.0));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(egui::RichText::new(&self.state.time_display_format).color(MONOKAI_FG)).on_hover_text("Switch Timecode / Frame display").clicked() {
-                        self.state.time_display_format = if self.state.time_display_format == "Timecode" {
-                            "Frames".to_string()
-                        } else {
-                            "Timecode".to_string()
-                        };
+            if let Some(command) = render_playback_controls(
+                ui,
+                self.player_a.time_pos,
+                self.player_a.duration,
+                self.player_a.fps,
+                self.player_a.is_loaded && !self.player_a.is_paused,
+                &self.coordinator,
+                &self.state.time_display_format,
+            ) {
+                match command {
+                    PlaybackCommand::Shortcut(action) => self.execute_action(ctx, action),
+                    PlaybackCommand::Speed(speed) => {
+                        let _ = self.coordinator.set_speed(speed, &mut self.player_a, &mut self.player_b);
                     }
-                    ui.separator();
-                    let zoom_pct = (self.player_a.zoom_factor * 100.0).round() as i32;
-                    let zoom_color = if zoom_pct != 100 { MONOKAI_CYAN } else { MONOKAI_MUTED };
-                    ui.label(egui::RichText::new(format!("Zoom: {}%", zoom_pct)).strong().color(zoom_color).size(11.0));
-                });
-            });
+                    PlaybackCommand::Volume(volume) => {
+                        let _ = self.coordinator.set_volume(volume, &mut self.player_a, &mut self.player_b);
+                    }
+                }
+            }
+            ui.separator();
+            render_status_bar(
+                ui,
+                self.state.file_a.as_ref().or(self.state.file_b.as_ref().filter(|_| self.state.is_compare_mode)),
+                &self.state.status_message,
+                &mut self.state.time_display_format,
+            );
         });
 
         // Right Panel: Playlist
-        if self.state.is_playlist_visible {
-            egui::SidePanel::right("playlist_panel")
+        self.playlist_rect = if self.state.is_playlist_visible {
+            let panel = egui::SidePanel::right("playlist_panel")
                 .min_width(260.0)
-                .default_width(290.0)
+                .default_width(304.0)
                 .show(ctx, |ui| {
                     let playlist_action = render_playlist_panel(
                         ui,
@@ -1063,6 +1087,7 @@ impl eframe::App for LumieApp {
                         self.state.watched_folder.as_deref(),
                         self.state.folder_sync_enabled,
                         self.state.scroll_to_selected,
+                        self.state.file_a.as_ref().map(|file| file.file_path.as_str()),
                     );
                     self.state.scroll_to_selected = false;
 
@@ -1087,11 +1112,19 @@ impl eframe::App for LumieApp {
                     }
                     if playlist_action.clear_playlist {
                         self.state.playlist.clear();
+                        self.state.selected_playlist_index = None;
                         self.save_playlist_to_settings();
                     }
                     if let Some(idx) = playlist_action.remove_index {
                         if idx < self.state.playlist.len() {
                             self.state.playlist.remove(idx);
+                            self.state.selected_playlist_index = self.state.selected_playlist_index.and_then(|selected| {
+                                if selected == idx {
+                                    None
+                                } else {
+                                    Some(selected - usize::from(selected > idx))
+                                }
+                            });
                             self.save_playlist_to_settings();
                         }
                     }
@@ -1108,7 +1141,10 @@ impl eframe::App for LumieApp {
                         }
                     }
                 });
-        }
+            Some(panel.response.rect)
+        } else {
+            None
+        };
 
         let showing_video_b = self.state.is_compare_mode && self.state.file_b.is_some();
         let has_visible_video = self.state.file_a.is_some() || showing_video_b;
@@ -1280,8 +1316,19 @@ impl eframe::App for LumieApp {
             }
         }
 
-        if !self.player_a.is_paused {
-            ctx.request_repaint();
+        let active_players = [
+            (self.state.file_a.is_some(), &self.player_a),
+            (self.state.is_compare_mode && self.state.file_b.is_some(), &self.player_b),
+        ];
+        if active_players.iter().any(|(visible, player)| *visible && !player.is_paused && !player.is_ended) {
+            // mpv presents video independently. The UI only needs to sample the playhead at ~60 Hz.
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        } else if active_players.iter().any(|(visible, player)| *visible && !player.is_loaded && !player.is_ended) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+        if self.state.folder_sync_enabled && self.state.watched_folder.is_some() {
+            let remaining = std::time::Duration::from_secs(1).saturating_sub(self.last_folder_sync_check.elapsed());
+            ctx.request_repaint_after(remaining);
         }
     }
 }

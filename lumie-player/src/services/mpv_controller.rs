@@ -11,6 +11,7 @@ pub struct MpvController {
     pub time_pos: f64,
     pub fps: f64,
     pub is_ended: bool,
+    pub playback_error: Option<i32>,
     pub zoom_factor: f64,
     pub pan_x: f64,
     pub pan_y: f64,
@@ -57,6 +58,7 @@ impl MpvController {
                 time_pos: 0.0,
                 fps: 0.0,
                 is_ended: false,
+                playback_error: None,
                 zoom_factor: 1.0,
                 pan_x: 0.0,
                 pan_y: 0.0,
@@ -76,6 +78,7 @@ impl MpvController {
         self.current_file = path.to_string();
         self.is_loaded = false;
         self.is_ended = false;
+        self.playback_error = None;
         self.reset_zoom()?;
         Ok(())
     }
@@ -294,6 +297,7 @@ impl MpvController {
                     mpv_event_id_MPV_EVENT_FILE_LOADED => {
                         self.is_loaded = true;
                         self.is_ended = false;
+                        self.playback_error = None;
                         if let Ok(dur) = self.get_double_property("duration") {
                             self.duration = dur;
                         }
@@ -305,6 +309,12 @@ impl MpvController {
                     }
                     mpv_event_id_MPV_EVENT_END_FILE => {
                         self.is_ended = true;
+                        if let Some(end) = (event.data as *const mpv_event_end_file).as_ref()
+                            && end.reason == mpv_end_file_reason_MPV_END_FILE_REASON_ERROR as i32
+                        {
+                            self.is_loaded = false;
+                            self.playback_error = Some(end.error);
+                        }
                     }
                     mpv_event_id_MPV_EVENT_PROPERTY_CHANGE => {
                         let prop = &*(event.data as *mut mpv_event_property);

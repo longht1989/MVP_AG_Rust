@@ -10,6 +10,11 @@ pub(super) fn control_button<'a>(label: impl Into<WidgetText>) -> Button<'a> {
         .min_size(vec2(0.0, CONTROL_HEIGHT))
 }
 
+pub(super) fn dialog_panel(ctx: &egui::Context) -> egui::CentralPanel {
+    let frame = egui::Frame::central_panel(&ctx.style()).inner_margin(14);
+    egui::CentralPanel::default().frame(frame)
+}
+
 pub(super) fn folder_button(ui: &mut Ui, label: &str) -> Response {
     let mut text = egui::text::LayoutJob::default();
     text.append(

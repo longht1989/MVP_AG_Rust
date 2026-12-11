@@ -45,9 +45,10 @@ pub fn setup_monokai_theme(ctx: &egui::Context) {
     visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_CYAN);
     visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
 
-    visuals.widgets.active.bg_fill = MONOKAI_CYAN;
-    visuals.widgets.active.weak_bg_fill = MONOKAI_CYAN;
-    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_BG);
+    let pressed_fill = Color32::from_rgb(50, 71, 70);
+    visuals.widgets.active.bg_fill = pressed_fill;
+    visuals.widgets.active.weak_bg_fill = pressed_fill;
+    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_FG);
     visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, MONOKAI_CYAN);
     visuals.widgets.active.corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
 

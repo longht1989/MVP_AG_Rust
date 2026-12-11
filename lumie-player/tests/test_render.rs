@@ -62,3 +62,35 @@ fn active_video_viewport_leaves_painting_to_native_windows() {
         assert_eq!(paints_viewport, !has_visible_video);
     }
 }
+
+#[test]
+fn playlist_reveals_a_selection_outside_the_visible_rows() {
+    use egui::{Context, Pos2, RawInput, Rect, Shape, vec2};
+    use lumie_player::{models::MediaItem, ui::render_playlist_panel};
+
+    let template = MediaItem::new("fixture.mp4");
+    let playlist: Vec<_> = (0..500)
+        .map(|index| MediaItem {
+            file_name: format!("clip-{index:03}.mp4"),
+            ..template.clone()
+        })
+        .collect();
+    let ctx = Context::default();
+    for (index, scroll_to_selection) in [(0, false), (400, true)] {
+        let screen_rect = Rect::from_min_size(Pos2::ZERO, vec2(320.0, 305.0));
+        let input = RawInput { screen_rect: Some(screen_rect), ..Default::default() };
+        let mut selection = Some(index);
+        let output = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                render_playlist_panel(ui, &playlist, &mut selection, None, true, scroll_to_selection, None);
+            });
+        });
+        let visible_names: Vec<_> = output.shapes.iter().filter_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.text().contains("clip-") => Some(text.galley.text()),
+            _ => None,
+        }).collect();
+        let selected_name = &playlist[index].file_name;
+        assert!(visible_names.iter().any(|name| name.contains(selected_name)));
+        assert!(visible_names.len() < 25);
+    }
+}

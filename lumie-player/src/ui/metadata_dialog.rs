@@ -1,3 +1,4 @@
+use super::controls::{control_button, dialog_panel};
 use egui::{Color32, Context, Grid, Key, RichText, ScrollArea, ViewportBuilder, ViewportId, Window};
 use crate::models::MediaMetadata;
 use crate::ui::theme::*;
@@ -17,12 +18,18 @@ pub fn render_metadata_dialog(
         ui.horizontal(|ui| {
             ui.heading("Media Inspector");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Close [Esc]").clicked() {
+                if ui.add(control_button("Close")).on_hover_text("Close [Esc]").clicked() {
                     *is_open = false;
                 }
             });
         });
         ui.separator();
+
+        if meta_a.is_none() && meta_b.is_none() {
+            ui.add_space(8.0);
+            ui.label(RichText::new("No media information available yet.").weak());
+            return;
+        }
 
         ScrollArea::vertical().show(ui, |ui| {
             Grid::new("metadata_grid")
@@ -128,7 +135,7 @@ pub fn render_metadata_dialog(
                     *is_open = false;
                 }
 
-                egui::CentralPanel::default().show(ctx, |ui| {
+                dialog_panel(ctx).show(ctx, |ui| {
                     draw_content(ui, is_open);
                 });
             },

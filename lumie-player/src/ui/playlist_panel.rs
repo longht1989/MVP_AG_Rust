@@ -1,8 +1,15 @@
-use egui::{Color32, RichText, ScrollArea, Ui};
-use crate::models::MediaItem;
-use crate::ui::theme::*;
-use super::controls::{control_button, folder_button};
+use egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
 
+use crate::models::MediaItem;
+
+use super::controls::{control_button, folder_button};
+use super::theme::*;
+
+const ROW_HEIGHT: f32 = 30.0;
+const DURATION_WIDTH: f32 = 62.0;
+const REMOVE_WIDTH: f32 = 26.0;
+
+#[derive(Default)]
 pub struct PlaylistAction {
     pub add_files: bool,
     pub add_folder: bool,
@@ -21,152 +28,158 @@ pub fn render_playlist_panel(
     watched_folder: Option<&std::path::Path>,
     sync_enabled: bool,
     scroll_to_selected: bool,
+    active_path: Option<&str>,
 ) -> PlaylistAction {
-    let mut action = PlaylistAction {
-        add_files: false,
-        add_folder: false,
-        toggle_sync: false,
-        clear_watched_folder: false,
-        clear_playlist: false,
-        remove_index: None,
-        play_index_as_a: None,
-        play_index_as_b: None,
-    };
-
-    ui.vertical(|ui| {
-        // Header Row 1: Title & Main Add actions
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Playlist ({})", playlist.len())).strong().size(13.0).color(MONOKAI_FG));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(control_button(RichText::new("+ Files").color(MONOKAI_CYAN).strong())).on_hover_text("Add individual video files").clicked() {
-                    action.add_files = true;
-                }
-                if folder_button(ui, "Load Folder").on_hover_text("Import folder (Auto-sync newest first)").clicked() {
-                    action.add_folder = true;
-                }
-            });
-        });
-
-        // Header Row 2: Folder sync status & Utility actions
-        ui.horizontal(|ui| {
-            if let Some(folder) = watched_folder {
-                let folder_name = folder.file_name().and_then(|n| n.to_str()).unwrap_or("Folder");
-                ui.label(RichText::new(format!("📁 {}", folder_name)).color(MONOKAI_CYAN).size(11.0));
-
-                let (sync_label, sync_color) = if sync_enabled {
-                    ("Sync: ON", MONOKAI_GREEN)
-                } else {
-                    ("Sync: OFF", MONOKAI_YELLOW)
-                };
-                let sync_tooltip = if sync_enabled {
-                    "Auto-sync is ON. Click to pause syncing"
-                } else {
-                    "Auto-sync is OFF (Paused). Click to resume syncing"
-                };
-
-                if ui.small_button(RichText::new(sync_label).color(sync_color).strong()).on_hover_text(sync_tooltip).clicked() {
-                    action.toggle_sync = true;
-                }
-
-                if ui.small_button("×").on_hover_text("Stop and remove folder watcher").clicked() {
-                    action.clear_watched_folder = true;
-                }
-            } else {
-                ui.label(RichText::new("Manual").color(MONOKAI_MUTED).size(11.0));
-            }
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Clear").on_hover_text("Clear all items").clicked() {
-                    action.clear_playlist = true;
-                }
-            });
-        });
-
-        ui.separator();
-
-        // Items list
-        ScrollArea::vertical().show(ui, |ui| {
-            if playlist.is_empty() {
-                ui.centered_and_justified(|ui| {
-                    ui.label(RichText::new("Playlist is empty\nClick 'Load Folder', '+ Files' or drag & drop videos here").color(MONOKAI_MUTED));
-                });
-                return;
-            }
-
-            for (idx, item) in playlist.iter().enumerate() {
-                let is_selected = *selected_index == Some(idx);
-                let dur_text = item.duration_text();
-
-                ui.horizontal(|ui| {
-                    let trailing_w = if dur_text.is_empty() { 26.0 } else { 72.0 };
-                    let avail_w = (ui.available_width() - trailing_w).max(40.0);
-
-                    // Truncate long filename flexibly to never overlap trailing duration & remove button
-                    let prefix = format!("{}. ", idx + 1);
-                    let full_name = &item.file_name;
-                    let char_limit = ((avail_w - 10.0) / 7.2).max(6.0) as usize;
-                    let display_text = if prefix.chars().count() + full_name.chars().count() > char_limit {
-                        let name_take = char_limit.saturating_sub(prefix.chars().count() + 3);
-                        let truncated: String = full_name.chars().take(name_take).collect();
-                        format!("{}{}{}...", prefix, truncated, if truncated.ends_with(' ') { "" } else { "" })
-                    } else {
-                        format!("{}{}", prefix, full_name)
-                    };
-
-                    let label = if is_selected {
-                        RichText::new(&display_text).strong().color(MONOKAI_CYAN)
-                    } else {
-                        RichText::new(&display_text).color(MONOKAI_FG)
-                    };
-
-                    let res = ui.allocate_ui_with_layout(
-                        egui::vec2(avail_w, 20.0),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| ui.selectable_label(is_selected, label),
-                    ).inner
-                    .on_hover_text(format!("{}\n{}", full_name, item.file_path));
-
-                    if is_selected && scroll_to_selected {
-                        res.scroll_to_me(Some(egui::Align::Center));
-                    }
-
-                    if res.clicked() {
-                        *selected_index = Some(idx);
-                    }
-                    if res.double_clicked() {
-                        action.play_index_as_a = Some(idx);
-                    }
-
-                    // Context menu / Right click
-                    res.context_menu(|ui| {
-                        if ui.button("Play as Video A").clicked() {
-                            action.play_index_as_a = Some(idx);
-                            ui.close_menu();
-                        }
-                        if ui.button("Compare as Video B").clicked() {
-                            action.play_index_as_b = Some(idx);
-                            ui.close_menu();
-                        }
-                        ui.separator();
-                        if ui.button("Remove from playlist").clicked() {
-                            action.remove_index = Some(idx);
-                            ui.close_menu();
-                        }
-                    });
-
-                    // Right trailing elements (duration and remove button)
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("×").on_hover_text("Remove item").clicked() {
-                            action.remove_index = Some(idx);
-                        }
-                        if !dur_text.is_empty() {
-                            ui.label(RichText::new(&dur_text).color(MONOKAI_MUTED).size(11.0));
-                        }
-                    });
-                });
-            }
+    let mut action = PlaylistAction::default();
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(format!("Playlist ({})", playlist.len()))
+                .size(14.0)
+                .strong(),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            action.add_files = ui
+                .add(control_button("+ Files"))
+                .on_hover_text("Add individual video files")
+                .clicked();
+            action.add_folder = folder_button(ui, "Load Folder")
+                .on_hover_text("Import and watch a folder, newest files first")
+                .clicked();
         });
     });
 
+    ui.horizontal(|ui| {
+        action.clear_playlist = ui
+            .add_enabled(!playlist.is_empty(), egui::Button::new("Clear").small())
+            .on_hover_text("Clear all items")
+            .clicked();
+        if let Some(folder) = watched_folder {
+            let sync_label = if sync_enabled {
+                "Sync: ON"
+            } else {
+                "Sync: OFF"
+            };
+            action.toggle_sync = ui
+                .add(egui::Button::new(sync_label).small().selected(sync_enabled))
+                .on_hover_text("Pause or resume folder sync")
+                .clicked();
+            action.clear_watched_folder = ui
+                .small_button("Stop")
+                .on_hover_text("Stop watching this folder")
+                .clicked();
+            let folder_name = folder
+                .file_name()
+                .unwrap_or(folder.as_os_str())
+                .to_string_lossy();
+            ui.add(egui::Label::new(RichText::new(folder_name).weak()).truncate())
+                .on_hover_ui(|ui| {
+                    ui.label(folder.display().to_string());
+                });
+        }
+    });
+    ui.separator();
+
+    if playlist.is_empty() {
+        ui.add_space(12.0);
+        ui.vertical_centered(|ui| {
+            ui.label(RichText::new("Playlist is empty").strong());
+            ui.label(RichText::new("Load a folder or drop videos here").weak());
+        });
+        return action;
+    }
+
+    let mut scroll = ScrollArea::vertical().auto_shrink([false, false]);
+    if let Some(idx) = selected_index.filter(|&idx| scroll_to_selected && idx < playlist.len()) {
+        let center = idx as f32 * (ROW_HEIGHT + ui.spacing().item_spacing.y);
+        scroll = scroll
+            .vertical_scroll_offset((center - (ui.available_height() - ROW_HEIGHT) * 0.5).max(0.0));
+    }
+    scroll.show_rows(ui, ROW_HEIGHT, playlist.len(), |ui, rows| {
+        for idx in rows {
+            let item = &playlist[idx];
+            let is_active =
+                active_path.is_some_and(|path| path.eq_ignore_ascii_case(&item.file_path));
+            let selected = *selected_index == Some(idx);
+            ui.horizontal(|ui| {
+                let name_width = (ui.available_width()
+                    - DURATION_WIDTH
+                    - REMOVE_WIDTH
+                    - 2.0 * ui.spacing().item_spacing.x)
+                    .max(0.0);
+                let color = if is_active { MONOKAI_GREEN } else { MONOKAI_FG };
+                let name =
+                    RichText::new(format!("{:02}  {}", idx + 1, item.file_name)).color(color);
+                let row = ui
+                    .allocate_ui_with_layout(
+                        vec2(name_width, ROW_HEIGHT),
+                        Layout::left_to_right(Align::Center).with_main_align(Align::Min),
+                        |ui| {
+                            ui.add(
+                                egui::Button::new(name)
+                                    .truncate()
+                                    .selected(selected)
+                                    .min_size(vec2(name_width, ROW_HEIGHT)),
+                            )
+                        },
+                    )
+                    .inner
+                    .on_hover_ui(|ui| {
+                        ui.label(&item.file_name);
+                        ui.label(RichText::new(&item.file_path).weak());
+                        if is_active {
+                            ui.label("Loaded as Video A");
+                        }
+                    });
+                if is_active {
+                    let edge = row.rect.shrink2(vec2(0.0, 5.0));
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_size(edge.min, vec2(2.0, edge.height())),
+                        1.0,
+                        MONOKAI_GREEN,
+                    );
+                }
+                if row.clicked() {
+                    *selected_index = Some(idx);
+                }
+                if row.double_clicked() {
+                    action.play_index_as_a = Some(idx);
+                }
+                row.context_menu(|ui| {
+                    for (label, result) in [
+                        ("Play as Video A", &mut action.play_index_as_a),
+                        ("Compare as Video B", &mut action.play_index_as_b),
+                        ("Remove from playlist", &mut action.remove_index),
+                    ] {
+                        if ui.button(label).clicked() {
+                            *result = Some(idx);
+                            ui.close_menu();
+                        }
+                    }
+                });
+                ui.allocate_ui_with_layout(
+                    vec2(DURATION_WIDTH, ROW_HEIGHT),
+                    Layout::right_to_left(Align::Center),
+                    |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(item.duration_text()).monospace().weak(),
+                            )
+                            .truncate(),
+                        );
+                    },
+                );
+                if ui
+                    .add_sized(
+                        vec2(REMOVE_WIDTH, ROW_HEIGHT),
+                        egui::Button::new("−").frame(false),
+                    )
+                    .on_hover_text("Remove item")
+                    .clicked()
+                {
+                    action.remove_index = Some(idx);
+                }
+            });
+        }
+    });
     action
 }
