@@ -43,6 +43,7 @@ Phần mềm này có sử dụng một số thư viện, khung làm việc và 
 - Bản văn giấy phép của crate Rust được lưu riêng tại [libmpv-sys 3.1.0](licenses/libmpv-sys-3.1.0.txt).
 
 ### 2.3. Đối với công cụ `FFmpeg` / `ffprobe` (GPL-3.0)
+- [Hồ sơ runtime Windows x64 e45230e](docs/RUNTIME-e45230e.md) ghi lại hai phiên bản FFmpeg, phiên bản mpv, SHA-256 và cấu hình build. Hồ sơ này chưa bao gồm toàn bộ nguồn phụ thuộc.
 - `ffmpeg.exe` và `ffprobe.exe` được giữ dưới dạng các chương trình thực thi độc lập (Standalone Executables).
 - LumiePlayer không liên kết trực tiếp (no static/dynamic linking) vào mã nguồn của FFmpeg, mà chỉ gọi thông qua tiến trình con của hệ điều hành (`tokio::process::Command` CLI Subprocess) thông qua đường ống xuất nhập chuẩn (stdio pipe).
 - Hai tệp thực thi báo `--enable-gpl --enable-version3` và bản build FFmpeg báo giấy phép GPL phiên bản 3 trở lên. Khi phân phối chính hai tệp này, cần có bản văn GPL và quyền truy cập mã nguồn tương ứng của bản build, gồm các thư viện liên kết và phần cấu hình, patch, script cần để dựng bản nhị phân. Liên kết tới trang chủ hoặc kho mã nguồn chung chưa xác định được bản build tương ứng. [Hướng dẫn FFmpeg](https://ffmpeg.org/legal.html) · [GPLv3, mục 6](https://opensource.org/license/gpl-3.0)

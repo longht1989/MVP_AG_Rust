@@ -4,6 +4,7 @@ target/
 
 ## Distribution & packaged binaries
 dist/*.zip
+dist/runtime-sources-*/
 dist/windows/*.exe
 dist/windows/*.dll
 dist/windows/*.pdb
