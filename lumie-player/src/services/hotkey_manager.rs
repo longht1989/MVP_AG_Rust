@@ -3,6 +3,7 @@ use egui::{Key, Modifiers};
 use crate::models::HotkeyBinding;
 
 pub mod actions {
+    pub const SCREENSHOT: &str = "Screenshot";
     pub const PLAY_PAUSE: &str = "PlayPause";
     pub const FRAME_STEP_FORWARD: &str = "FrameStepForward";
     pub const FRAME_STEP_BACKWARD: &str = "FrameStepBackward";
@@ -64,6 +65,8 @@ impl HotkeyManager {
         // Media & Files
         self.add(actions::OPEN_FILE_A, "Open Video A", "Media", "O", true, false, false);
         self.add(actions::OPEN_FILE_B, "Open Video B (Compare)", "Media", "O", true, false, true);
+
+        self.add(actions::SCREENSHOT, "Save Video Screenshot", "Media", "I", false, true, false);
 
         // View & Audio
         self.add(actions::TOGGLE_FULLSCREEN, "Toggle Fullscreen", "View", "F", false, false, false);

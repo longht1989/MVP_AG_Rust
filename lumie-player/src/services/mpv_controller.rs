@@ -3,6 +3,8 @@ use std::ptr;
 use libmpv_sys::*;
 use crate::utils::error::{LumieError, Result};
 
+const SCREENSHOT_ID: u64 = 100;
+
 pub struct MpvController {
     handle: *mut mpv_handle,
     pub is_loaded: bool,
@@ -15,6 +17,7 @@ pub struct MpvController {
     pub zoom_factor: f64,
     pub pan_x: f64,
     pub pan_y: f64,
+    pub screenshot_result: Option<bool>,
     pub current_file: String,
 }
 
@@ -62,6 +65,7 @@ impl MpvController {
                 zoom_factor: 1.0,
                 pan_x: 0.0,
                 pan_y: 0.0,
+                screenshot_result: None,
                 current_file: String::new(),
             })
         }
@@ -193,6 +197,24 @@ impl MpvController {
         Ok(())
     }
 
+    /// mpv copies the arguments before returning and reports completion via poll_events.
+    pub fn save_frame(&mut self, path: &std::path::Path) -> Result<()> {
+        let path = path.to_str().and_then(|s| CString::new(s).ok())
+            .ok_or_else(|| LumieError::InvalidOperation("Invalid screenshot path".into()))?;
+        let mut args = [
+            c"screenshot-to-file".as_ptr(),
+            path.as_ptr(),
+            c"video".as_ptr(),
+            ptr::null(),
+        ];
+        self.screenshot_result = None;
+        let err = unsafe { mpv_command_async(self.handle, SCREENSHOT_ID, args.as_mut_ptr()) };
+        if err < 0 {
+            return Err(LumieError::Mpv(err, "Cannot capture video frame".into()));
+        }
+        Ok(())
+    }
+
     pub fn command_string(&self, cmd: &str) -> Result<()> {
         let c_cmd = CString::new(cmd).map_err(|_| LumieError::InvalidOperation("Invalid command string".to_string()))?;
         unsafe {
@@ -294,6 +316,9 @@ impl MpvController {
                 }
 
                 match event.event_id {
+                    mpv_event_id_MPV_EVENT_COMMAND_REPLY if event.reply_userdata == SCREENSHOT_ID => {
+                        self.screenshot_result = Some(event.error >= 0);
+                    }
                     mpv_event_id_MPV_EVENT_FILE_LOADED => {
                         self.is_loaded = true;
                         self.is_ended = false;

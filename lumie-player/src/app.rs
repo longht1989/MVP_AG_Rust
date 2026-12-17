@@ -86,6 +86,7 @@ pub struct LumieApp {
     async_tx: Sender<AsyncEvent>,
     async_rx: Receiver<AsyncEvent>,
     video_host: Option<VideoHost>,
+    capture: Option<Vec<(bool, std::path::PathBuf)>>,
     last_folder_sync_check: std::time::Instant,
     pending_initial_files: Vec<String>,
 }
@@ -151,6 +152,7 @@ impl LumieApp {
             async_tx,
             async_rx,
             video_host: None,
+            capture: None,
             last_folder_sync_check: std::time::Instant::now(),
             pending_initial_files: Vec::new(),
         };
@@ -449,17 +451,76 @@ impl LumieApp {
 
         let events = ctx.input(|i| i.events.clone());
         for ev in events {
-            if let egui::Event::Key { key, pressed: true, modifiers, .. } = ev {
+            if let egui::Event::Key { key, pressed: true, modifiers, repeat, .. } = ev {
                 let matched_action = self.hotkey_mgr.match_event(key, &modifiers).map(|s| s.to_string());
                 if let Some(action_id) = matched_action {
+                    if repeat && action_id == actions::SCREENSHOT {
+                        continue;
+                    }
                     self.execute_action(ctx, &action_id);
                 }
             }
         }
     }
 
+    fn capture_frames(&mut self) {
+        if self.capture.is_some() {
+            return;
+        }
+        let a = self.state.file_a.is_some();
+        let b = self.state.is_compare_mode && self.state.file_b.is_some();
+        if !(a || b) || (a && !self.player_a.is_loaded) || (b && !self.player_b.is_loaded) {
+            self.state.status_message = "Screenshot unavailable: wait for video to load".into();
+            return;
+        }
+        let Some(dir) = directories::UserDirs::new()
+            .and_then(|dirs| dirs.picture_dir().map(|p| p.join("LumiePlayer")))
+        else {
+            self.state.status_message = "Pictures folder unavailable".into();
+            return;
+        };
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            self.state.status_message = format!("Cannot create {}: {err}", dir.display());
+            return;
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_micros();
+        let mut files = Vec::new();
+        for (active, secondary, role, player) in [
+            (a, false, "A", &mut self.player_a),
+            (b, true, "B", &mut self.player_b),
+        ] {
+            if active {
+                let path = dir.join(format!("Lumie-{stamp}-{role}.png"));
+                if path.exists() || player.save_frame(&path).is_err() {
+                    player.screenshot_result = Some(false);
+                }
+                files.push((secondary, path));
+            }
+        }
+        self.capture = Some(files);
+        self.state.status_message = "Saving screenshot...".into();
+    }
+
+    fn check_capture(&mut self, ctx: &egui::Context) {
+        let Some(files) = &self.capture else { return };
+        let mut messages = Vec::new();
+        for (secondary, path) in files {
+            let player = if *secondary { &self.player_b } else { &self.player_a };
+            let Some(saved) = player.screenshot_result else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                return;
+            };
+            let label = if saved { "Saved" } else { "Failed" };
+            messages.push(format!("{label}: {}", path.display()));
+        }
+        self.state.status_message = messages.join(" | ");
+        self.capture = None;
+    }
+
     fn execute_action(&mut self, ctx: &egui::Context, action_id: &str) {
         match action_id {
+            actions::SCREENSHOT => self.capture_frames(),
             actions::PLAY_PAUSE => {
                 let _ = self.coordinator.toggle_play_pause(&mut self.player_a, &mut self.player_b);
             }
@@ -891,6 +952,7 @@ impl eframe::App for LumieApp {
 
         self.handle_drag_and_drop(ctx);
         self.handle_keyboard_shortcuts(ctx);
+        self.check_capture(ctx);
 
         // Initialize Win32 child window host if not already done
         if self.video_host.is_none() {

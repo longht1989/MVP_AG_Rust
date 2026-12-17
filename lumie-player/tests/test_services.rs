@@ -131,6 +131,8 @@ fn test_timecode_calculations() {
 #[test]
 fn test_hotkey_manager_defaults() {
     let mgr = HotkeyManager::new();
+    assert_eq!(mgr.match_event(egui::Key::I, &egui::Modifiers::ALT), Some(hotkey_manager::actions::SCREENSHOT));
+    assert_eq!(mgr.match_event(egui::Key::I, &egui::Modifiers::NONE), Some(hotkey_manager::actions::TOGGLE_INSPECTOR));
     assert!(!mgr.bindings().is_empty());
 
     // Check Space key matches PlayPause
@@ -610,4 +612,36 @@ fn test_playhead_priority_over_loop_ab_and_badge_flip() {
         ),
         TimelineHitTarget::Segment
     );
+}
+
+#[test]
+fn screenshot_exports_paused_video_as_png() {
+    use std::time::{Duration, Instant};
+
+    let mut player = MpvController::new().unwrap();
+    let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../test_samples/sample_A_30fps.mp4");
+    player.pause().unwrap();
+    player.load_file(sample.to_str().unwrap()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let wait = |ready: fn(&MpvController) -> bool, player: &mut MpvController| {
+        loop {
+            player.poll_events();
+            if ready(player) {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    wait(|p| p.is_loaded && p.get_double_property("time-pos").is_ok(), &mut player);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target")
+        .join(format!("Ảnh test {}.png", std::process::id()));
+    player.save_frame(&path).unwrap();
+    wait(|p| p.screenshot_result.is_some(), &mut player);
+    assert_eq!(player.screenshot_result, Some(true));
+    let img = image::open(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert!(img.width() > 0 && img.height() > 0);
+    assert!(player.is_paused);
 }
