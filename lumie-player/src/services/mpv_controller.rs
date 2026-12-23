@@ -87,6 +87,19 @@ impl MpvController {
         Ok(())
     }
 
+    pub fn unload(&mut self) -> Result<()> {
+        self.command_string("stop")?;
+        self.current_file.clear();
+        self.is_paused = true;
+        self.is_loaded = false;
+        self.is_ended = false;
+        self.playback_error = None;
+        self.duration = 0.0;
+        self.time_pos = 0.0;
+        self.fps = 0.0;
+        self.reset_zoom()
+    }
+
     pub fn play(&mut self) -> Result<()> {
         self.set_bool_property("pause", false)?;
         self.is_paused = false;
@@ -109,7 +122,7 @@ impl MpvController {
 
     pub fn seek(&mut self, seconds: f64, exact: bool) -> Result<()> {
         let flag = if exact { "absolute+exact" } else { "absolute" };
-        let cmd = format!("seek {:.3} {}", seconds.max(0.0), flag);
+        let cmd = format!("seek {:.9} {}", seconds.max(0.0), flag);
         let _ = self.command_string(&cmd);
         self.time_pos = seconds.max(0.0);
         self.is_ended = false;
@@ -315,12 +328,18 @@ impl MpvController {
                     break;
                 }
 
+                // A stop can leave queued media observations behind, including EOF.
+                if self.current_file.is_empty() && event.event_id != mpv_event_id_MPV_EVENT_COMMAND_REPLY {
+                    continue;
+                }
                 match event.event_id {
                     mpv_event_id_MPV_EVENT_COMMAND_REPLY if event.reply_userdata == SCREENSHOT_ID => {
                         self.screenshot_result = Some(event.error >= 0);
                     }
                     mpv_event_id_MPV_EVENT_FILE_LOADED => {
                         self.is_loaded = true;
+                        // After stop, mpv may retain its pause setting without a change event.
+                        self.is_paused = self.get_bool_property("pause").unwrap_or(self.is_paused);
                         self.is_ended = false;
                         self.playback_error = None;
                         if let Ok(dur) = self.get_double_property("duration") {

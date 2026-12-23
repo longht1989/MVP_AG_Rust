@@ -61,8 +61,11 @@ pub fn render_playlist_panel(
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             action.clear_playlist = ui
-                .add_enabled(!playlist.is_empty(), control_button("Clear").frame(false))
-                .on_hover_text("Clear all playlist items")
+                .add_enabled(
+                    !playlist.is_empty() || watched_folder.is_some() || active.video_a.is_some() || active.video_b.is_some(),
+                    control_button("Clear").frame(false),
+                )
+                .on_hover_text("Clear playlist, close videos and stop watching the folder")
                 .clicked();
         });
     });

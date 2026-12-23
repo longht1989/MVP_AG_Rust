@@ -131,6 +131,10 @@ fn test_timecode_calculations() {
 #[test]
 fn test_hotkey_manager_defaults() {
     let mgr = HotkeyManager::new();
+    assert_eq!(mgr.match_event(egui::Key::N, &egui::Modifiers::CTRL), Some(hotkey_manager::actions::CLEAR_PLAYLIST));
+    assert_eq!(mgr.match_event(egui::Key::F1, &egui::Modifiers::NONE), Some(hotkey_manager::actions::TOGGLE_HOTKEYS));
+    assert_eq!(mgr.match_event(egui::Key::E, &egui::Modifiers::ALT), Some(hotkey_manager::actions::EXPORT_AB));
+    assert_eq!(mgr.match_event(egui::Key::E, &egui::Modifiers::CTRL), None);
     assert_eq!(mgr.match_event(egui::Key::I, &egui::Modifiers::ALT), Some(hotkey_manager::actions::SCREENSHOT));
     assert_eq!(mgr.match_event(egui::Key::I, &egui::Modifiers::NONE), Some(hotkey_manager::actions::TOGGLE_INSPECTOR));
     assert!(!mgr.bindings().is_empty());
@@ -644,4 +648,93 @@ fn screenshot_exports_paused_video_as_png() {
     std::fs::remove_file(path).unwrap();
     assert!(img.width() > 0 && img.height() > 0);
     assert!(player.is_paused);
+}
+
+#[test]
+fn clear_removes_both_sources_and_folder_watch() {
+    use lumie_player::{models::MediaItem, state::AppState};
+    let mut state = AppState::default();
+    let files = [PathBuf::from("C:/clips/a.mp4"), PathBuf::from("C:/clips/b.mp4")];
+    state.replace_playlist_with_folder(PathBuf::from("C:/clips"), &files);
+    state.file_a = Some(MediaItem::new(&files[0]));
+    state.file_b = Some(MediaItem::new(&files[1]));
+    state.is_compare_mode = true;
+    state.waveform_data.push(1.0);
+    state.clear_playlist();
+    assert!(state.file_a.is_none() && state.file_b.is_none());
+    assert!(state.playlist.is_empty() && state.selected_playlist_index.is_none());
+    assert!(state.watched_folder.is_none() && !state.scroll_to_selected);
+    assert!(!state.is_compare_mode && state.waveform_data.is_empty());
+}
+
+#[test]
+fn compare_frame_offsets_and_unload() {
+    use std::time::{Duration, Instant};
+    let mut a = MpvController::new().unwrap();
+    let mut b = MpvController::new().unwrap();
+    let mut coord = PlaybackCoordinator::new();
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test_samples");
+    let wait = |player: &mut MpvController, ready: &dyn Fn(&MpvController) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            player.poll_events();
+            if ready(player) { return; }
+            assert!(Instant::now() < deadline, "Timed out at {}", player.time_pos);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    for (player, file) in [(&mut a, "sample_A_30fps.mp4"), (&mut b, "sample_B_60fps.mp4")] {
+        player.pause().unwrap();
+        player.load_file(dir.join(file).to_str().unwrap()).unwrap();
+        wait(player, &|p| p.is_loaded && p.duration > 0.0);
+    }
+    a.seek(2.0, true).unwrap();
+    coord.set_view_mode(ViewMode::Compare, &mut a, &mut b).unwrap();
+    assert!(coord.offset_frames(0.0).is_none());
+    for frames in [1, 10, -1, -10, 0] {
+        coord.set_offset_frames(frames, 60.0, &a, &mut b).unwrap();
+        assert_eq!(coord.offset_frames(60.0), Some(frames));
+        let target = 2.0 - frames as f64 / 60.0;
+        assert!((b.time_pos - target).abs() < 1e-8);
+        wait(&mut b, &|p| p.get_double_property("time-pos").is_ok_and(|t| (t-target).abs() < 0.002));
+    }
+    coord.set_offset_frames(10, 30000.0 / 1001.0, &a, &mut b).unwrap();
+    assert!((coord.offset_seconds - 1001.0 / 3000.0).abs() < 1e-10);
+    for player in [&mut a, &mut b] {
+        player.play().unwrap();
+        player.unload().unwrap();
+        wait(player, &|p| p.get_bool_property("idle-active").unwrap_or(false));
+        assert!(!player.is_loaded && player.current_file.is_empty());
+        assert_eq!((player.time_pos, player.duration, player.fps), (0.0, 0.0, 0.0));
+    }
+    a.load_file(dir.join("sample_A_30fps.mp4").to_str().unwrap()).unwrap();
+    wait(&mut a, &|p| p.is_loaded && p.duration > 0.0);
+    assert_eq!(a.is_paused, a.get_bool_property("pause").unwrap());
+}
+
+#[test]
+fn compare_offset_shortcuts_can_be_reassigned_and_restored() {
+    use egui::{Key, Modifiers};
+    use hotkey_manager::actions::*;
+    let mut manager = HotkeyManager::new();
+    let keys = [
+        (Key::ArrowLeft, false, OFFSET_MINUS_1, Key::F5),
+        (Key::ArrowRight, false, OFFSET_PLUS_1, Key::F6),
+        (Key::ArrowLeft, true, OFFSET_MINUS_10, Key::F7),
+        (Key::ArrowRight, true, OFFSET_PLUS_10, Key::F8),
+    ];
+    for (arrow, shift, action, replacement) in keys {
+        let modifiers = Modifiers { shift, ..Modifiers::ALT };
+        assert_eq!(manager.match_event(arrow, &modifiers), Some(action));
+        manager.rebind(action, replacement, Modifiers::CTRL).unwrap();
+    }
+    let mut restored = HotkeyManager::new();
+    restored.load_custom(&manager.export_custom());
+    for (arrow, shift, action, replacement) in keys {
+        let modifiers = Modifiers { shift, ..Modifiers::ALT };
+        assert_eq!(restored.match_event(arrow, &modifiers), None);
+        assert_eq!(restored.match_event(replacement, &Modifiers::CTRL), Some(action));
+    }
+    assert_eq!(restored.match_event(Key::ArrowLeft, &Modifiers::NONE), Some(FRAME_STEP_BACKWARD));
+    assert_eq!(restored.match_event(Key::ArrowRight, &Modifiers::SHIFT), Some(SEEK_FORWARD_1S));
 }

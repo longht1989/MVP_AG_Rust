@@ -6,6 +6,7 @@ pub fn render_status_bar(
     file: Option<&MediaItem>,
     status: &str,
     time_format: &str,
+    exported: Option<&std::path::Path>,
 ) -> bool {
     let mut changed = false;
     ui.allocate_ui_with_layout(
@@ -21,6 +22,19 @@ pub fn render_status_bar(
             }
             ui.separator();
 
+            if let Some(path) = exported {
+                for (label, target) in [("Open Folder", path.parent()), ("Open File", Some(path))] {
+                    if ui.small_button(label).clicked() && let Some(target) = target {
+                        use std::os::windows::process::CommandExt;
+                        if let Err(err) = std::process::Command::new("explorer.exe")
+                            .arg(target).creation_flags(0x08000000).spawn()
+                        {
+                            tracing::warn!("Cannot open export: {err}");
+                        }
+                    }
+                }
+                ui.separator();
+            }
             let available = ui.available_width();
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let Some(file) = file else {
@@ -42,7 +56,7 @@ pub fn render_status_bar(
                     },
                 );
 
-                if let Some(metadata) = &file.metadata {
+                if let Some(metadata) = &file.metadata && (exported.is_none() || available >= 800.0) {
                     for value in [
                         file.resolution.as_str(),
                         file.fps_text.as_str(),

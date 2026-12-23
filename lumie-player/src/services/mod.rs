@@ -1,3 +1,4 @@
+pub mod export_service;
 pub mod ffmpeg_service;
 pub mod hotkey_manager;
 pub mod mpv_controller;

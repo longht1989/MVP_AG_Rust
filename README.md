@@ -19,7 +19,7 @@
     - **Side by Side**: Hai video phát song song độc lập hoặc đồng bộ, tỷ lệ co giãn linh hoạt.
     - **Split / Wipe**: Cắt lát tương tác trực tiếp trên khung hình (Hỗ trợ chiều dọc **Vertical** và chiều ngang **Horizontal**), cho phép soi rõ từng chi tiết pixel giữa bản gốc và bản chỉnh sửa.
     *(Lưu ý: Chế độ Overlay đã được tinh giản nhằm tối ưu quy trình so sánh pixel-accurate)*.
-  - **Playback Coordinator**: Đồng bộ hóa timeline giữa Video A và Video B, cho phép bù lệch pha thời gian (Offset ±0.1s, ±0.01s), chuyển nguồn âm thanh (Audio A, Audio B, Mute) và lưu/nạp Compare Session.
+  - **Playback Coordinator**: Đồng bộ hóa timeline giữa Video A và Video B, cho phép bù lệch pha thời gian (Offset B ±1F, ±10F theo FPS danh định của Video B, 0F để đặt lại), chuyển nguồn âm thanh (Audio A, Audio B, Mute) và lưu/nạp Compare Session.
 
 - **Thao tác Frame-by-Frame Chuẩn xác**:
   - Tiến/lùi chính xác từng khung hình với độ trễ 0ms.
@@ -34,6 +34,7 @@
   - **Zoom & Pan**: Phóng to/thu nhỏ bằng con lăn chuột, kéo lia tự do, hiển thị badge % zoom trực quan.
   - **Context Menu chuột phải**: Nhấp chuột phải trên video để nhanh chóng chọn *Reset Zoom (100%)*, *Fit to Preview*, hoặc phóng to/thu nhỏ.
   - **Native Floating Windows**: Các popup (Hotkeys, Metadata, Jump dialog) mở dưới dạng cửa sổ nổi độc lập, không che khuất hay làm gián đoạn hiển thị video nền.
+  - **Export A–B** (`Alt+E`): Chọn A và B, sau đó nhấn **Export A-B** để lưu đoạn [A, B) vào file mới. Frame Accurate xuất MP4 H.264, giữ bố cục viewport, zoom, pan và timing của Video A. Compare ghép cả hai video theo Side by Side hoặc Split, dùng offset và nguồn audio đã chọn. Ngoài thời lượng Video B, giữ hình đầu/cuối và tắt tiếng B. Fast Copy chỉ dùng trong Single ở mức zoom 100% không pan, giữ nguyên codec và có thể cắt lệch theo keyframe. Có thể hủy tác vụ ở thanh trạng thái.
   - **Loop A–B & Loop Once Replay**: Đánh dấu vùng lặp, tự động lặp lại từ đầu hoặc mốc Loop A khi nhấn Play ở cuối video.
   - **Playlist Đa Năng**: Hỗ trợ kéo thả (Drag & Drop) video từ Windows Explorer hoặc nạp trực tiếp vào Player A/B, tự động đọc và hiển thị tổng thời lượng video.
 
@@ -47,6 +48,11 @@
 | `,` *(phẩy)* | **Đặt điểm bắt đầu lặp (Set Loop A / Loop In)** |
 | `.` *(chấm)* | **Đặt điểm kết thúc lặp (Set Loop B / Loop Out)** |
 | `/` *(gạch chéo)* | **Xóa đoạn lặp A–B (Clear Loop A-B)** |
+| `F1` | Keyboard Shortcuts |
+| `Ctrl + N` | Xóa playlist, đóng video A/B và ngừng theo dõi thư mục. Giữ nguyên file trên đĩa. |
+| `Alt + E` | Export A–B |
+| `Alt + ←` / `Alt + →` | Compare và Split, giảm / tăng Offset B 1F |
+| `Alt + Shift + ←` / `Alt + Shift + →` | Compare và Split, giảm / tăng Offset B 10F |
 | `Ctrl + ←` | Di chuyển về đầu video (hoặc điểm Loop A nếu đang bật Loop) |
 | `Ctrl + →` | Di chuyển về cuối video (hoặc điểm Loop B nếu đang bật Loop) |
 | `←` / `→` | Lùi / Tiến 1 khung hình (`Step Frame Back / Forward`) |
@@ -58,7 +64,7 @@
 | `Ctrl + O` | Mở Video A (Video chính) |
 | `Ctrl + Shift + O` | Mở Video B (Video so sánh) |
 
-> 💡 *Bạn có thể tùy biến bất kỳ phím tắt nào trong menu **Hotkeys** trên thanh điều khiển. Các phím tùy chỉnh sẽ được lưu trữ tự động vào tệp cấu hình `settings.json`.*
+> 💡 *Bạn có thể tùy biến bất kỳ phím tắt nào trong **Help → Keyboard Shortcuts** (`F1`). Các phím tùy chỉnh sẽ được lưu trữ tự động vào tệp cấu hình `settings.json`.*
 
 ---
 

@@ -1,6 +1,7 @@
 pub mod about_dialog;
 pub mod compare_controls;
 mod controls;
+pub mod export_dialog;
 pub mod hotkey_dialog;
 mod icons;
 pub mod metadata_dialog;

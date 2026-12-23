@@ -10,16 +10,24 @@ use crate::services::{
     AudioSource, FfmpegService, HotkeyManager, LoopMode, MpvController, PlaybackCoordinator,
     SettingsService, ViewMode, WaveformService,
 };
-use crate::state::AppState;
+use crate::state::{AppState, split_wipe::divider_start};
 use crate::ui::*;
 use crate::utils::platform::VideoHost;
 
+struct ActiveExport {
+    cancel: Option<tokio::sync::oneshot::Sender<()>>,
+    handle: tokio::task::JoinHandle<()>,
+    progress: f32,
+}
+
 pub enum AsyncEvent {
+    ExportProgress(f32),
+    ExportFinished(std::io::Result<std::path::PathBuf>),
     MetadataLoadedA(MediaMetadata),
     MetadataLoadedB(MediaMetadata),
     WaveformLoaded { path: String, peaks: Vec<f32> },
     PlaylistItemMetadataLoaded { path: String, metadata: MediaMetadata },
-    WatchedFolderSync { added: Vec<std::path::PathBuf>, removed: Vec<std::path::PathBuf> },
+    WatchedFolderSync { folder: std::path::PathBuf, added: Vec<std::path::PathBuf>, removed: Vec<std::path::PathBuf> },
 }
 
 fn is_supported_video(path: &std::path::Path) -> bool {
@@ -82,6 +90,10 @@ pub struct LumieApp {
     waveform_bars: waveform_widget::WaveformBars,
     settings_svc: SettingsService,
     hotkey_mgr: HotkeyManager,
+    preview_export: Option<std::time::Instant>,
+    export_dialog: export_dialog::ExportDialog,
+    exporting: Option<ActiveExport>,
+    exported: Option<(std::path::PathBuf, String)>,
     tokio_rt: Runtime,
     async_tx: Sender<AsyncEvent>,
     async_rx: Receiver<AsyncEvent>,
@@ -148,6 +160,10 @@ impl LumieApp {
             waveform_bars: waveform_widget::WaveformBars::default(),
             settings_svc,
             hotkey_mgr,
+            preview_export: None,
+            export_dialog: Default::default(),
+            exporting: None,
+            exported: None,
             tokio_rt,
             async_tx,
             async_rx,
@@ -158,10 +174,12 @@ impl LumieApp {
         };
 
         let mut screenshot_path = None;
+        let mut preview_export = false;
         let mut file_args = Vec::new();
         let mut iter = initial_args.into_iter().skip(1);
         while let Some(arg) = iter.next() {
             match arg.as_str() {
+                "--export-dialog" => preview_export = true,
                 "--hotkeys" => app.state.show_hotkey_dialog = true,
                 "--metadata" => app.state.show_metadata_dialog = true,
                 "--jump" => app.state.show_jump_dialog = true,
@@ -179,6 +197,7 @@ impl LumieApp {
             }
         }
         app.state.screenshot_path = screenshot_path;
+        app.preview_export = (preview_export && app.state.screenshot_path.is_some()).then(std::time::Instant::now);
         // Defer loading CLI / Explorer "Open with" file args until VideoHost attaches its child HWNDs in update()
         app.pending_initial_files = file_args;
 
@@ -295,6 +314,8 @@ impl LumieApp {
             return;
         }
 
+        // A new B can have a different frame rate and sync point.
+        self.coordinator.offset_seconds = 0.0;
         let item = MediaItem::new(path);
         self.state.file_b = Some(item.clone());
         self.state.is_compare_mode = true;
@@ -398,7 +419,7 @@ impl LumieApp {
             }
         }
 
-        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+        if ctx.input(|i| i.modifiers.is_none() && i.key_pressed(egui::Key::F11)) {
             self.toggle_fullscreen(ctx);
             return;
         }
@@ -408,7 +429,7 @@ impl LumieApp {
         }
 
         // Playlist keyboard navigation: Up / Down arrows to select, Enter to play
-        if !self.state.playlist.is_empty() {
+        if !self.state.playlist.is_empty() && ctx.input(|i| i.modifiers.is_none()) {
             if ctx.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
                 let current = self.state.selected_playlist_index;
                 let new_idx = match current {
@@ -454,7 +475,7 @@ impl LumieApp {
             if let egui::Event::Key { key, pressed: true, modifiers, repeat, .. } = ev {
                 let matched_action = self.hotkey_mgr.match_event(key, &modifiers).map(|s| s.to_string());
                 if let Some(action_id) = matched_action {
-                    if repeat && action_id == actions::SCREENSHOT {
+                    if repeat && matches!(action_id.as_str(), actions::CLEAR_PLAYLIST | actions::SCREENSHOT | actions::TOGGLE_HOTKEYS | actions::EXPORT_AB) {
                         continue;
                     }
                     self.execute_action(ctx, &action_id);
@@ -518,8 +539,57 @@ impl LumieApp {
         self.capture = None;
     }
 
+    fn fps_b(&self) -> f64 {
+        self.state.file_b.as_ref().and_then(|file| file.metadata.as_ref())
+            .map_or(0.0, |meta| meta.fps)
+    }
+
+    fn clear_playlist(&mut self) {
+        let a = self.player_a.unload();
+        let b = self.player_b.unload();
+        self.coordinator.clear_loop();
+        self.coordinator.offset_seconds = 0.0;
+        self.coordinator.audio_source = AudioSource::VideoA;
+        let mode = self.coordinator.set_view_mode(ViewMode::Single, &mut self.player_a, &mut self.player_b);
+        self.state.clear_playlist();
+        self.pending_initial_files.clear();
+        self.waveform_path = None;
+        self.waveform_bars.invalidate();
+        self.export_dialog.open = false;
+        self.state.status_message = match a.and(b).and(mode) {
+            Ok(()) => "Playlist cleared".into(),
+            Err(err) => format!("Could not close playback cleanly: {err}"),
+        };
+        self.ui_ctx.request_repaint();
+    }
+
+    fn adjust_compare_offset(&mut self, delta: i64) {
+        if !self.state.is_compare_mode {
+            return;
+        }
+        let fps_b = self.fps_b();
+        let Some(current) = self.coordinator.offset_frames(fps_b) else { return };
+        let frames = if delta == 0 { 0 } else { current.saturating_add(delta) };
+        if let Err(err) = self.coordinator.set_offset_frames(frames, fps_b, &self.player_a, &mut self.player_b) {
+            self.state.status_message = format!("Could not align Video B: {err}");
+        }
+    }
+
     fn execute_action(&mut self, ctx: &egui::Context, action_id: &str) {
         match action_id {
+            actions::OFFSET_MINUS_1 => self.adjust_compare_offset(-1),
+            actions::OFFSET_PLUS_1 => self.adjust_compare_offset(1),
+            actions::OFFSET_MINUS_10 => self.adjust_compare_offset(-10),
+            actions::OFFSET_PLUS_10 => self.adjust_compare_offset(10),
+            actions::CLEAR_PLAYLIST => self.clear_playlist(),
+            actions::EXPORT_AB => {
+                if let Some(reason) = export_dialog::unavailable(&self.state, &self.coordinator, self.exporting.is_some()) {
+                    self.state.status_message = reason.into();
+                } else if !self.export_dialog.open {
+                    self.export_dialog = Default::default();
+                    self.export_dialog.open = true;
+                }
+            }
             actions::SCREENSHOT => self.capture_frames(),
             actions::PLAY_PAUSE => {
                 let _ = self.coordinator.toggle_play_pause(&mut self.player_a, &mut self.player_b);
@@ -618,6 +688,37 @@ impl LumieApp {
                 self.state.show_jump_dialog = true;
             }
             _ => {}
+        }
+    }
+
+    fn start_export(&mut self, job: crate::services::export_service::ExportRequest) {
+        let (cancel, rx) = tokio::sync::oneshot::channel();
+        let ffmpeg = self.ffmpeg_svc.clone();
+        let tx = self.async_tx.clone();
+        let ctx = self.ui_ctx.clone();
+        let handle = self.tokio_rt.spawn(async move {
+            let result = ffmpeg.export(&job, rx, |value| {
+                let _ = tx.send(AsyncEvent::ExportProgress(value));
+                ctx.request_repaint();
+            }).await;
+            let _ = tx.send(AsyncEvent::ExportFinished(result.map(|_| job.output)));
+            ctx.request_repaint();
+        });
+        self.exported = None;
+        self.exporting = Some(ActiveExport { cancel: Some(cancel), handle, progress: 0. });
+    }
+
+    fn export_status(&mut self, ui: &mut egui::Ui) {
+        if let Some(active) = &mut self.exporting {
+            ui.horizontal(|ui| {
+                ui.label("Export A-B");
+                ui.add(egui::ProgressBar::new(active.progress).desired_width(200.).show_percentage());
+                if active.cancel.is_none() {
+                    ui.label("Cancelling...");
+                } else if ui.small_button("Cancel").clicked() && let Some(cancel) = active.cancel.take() {
+                    let _ = cancel.send(());
+                }
+            });
         }
     }
 
@@ -775,6 +876,13 @@ impl LumieApp {
 }
 
 impl eframe::App for LumieApp {
+    fn on_exit(&mut self, _: Option<&egui_glow::glow::Context>) {
+        if let Some(mut active) = self.exporting.take() {
+            drop(active.cancel.take());
+            let _ = self.tokio_rt.block_on(active.handle);
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let compare_ready = self.player_a.is_loaded && self.player_b.is_loaded;
         self.player_a.poll_events();
@@ -801,6 +909,23 @@ impl eframe::App for LumieApp {
 
         while let Ok(ev) = self.async_rx.try_recv() {
             match ev {
+                AsyncEvent::ExportProgress(value) => {
+                    if let Some(active) = &mut self.exporting {
+                        active.progress = value;
+                    }
+                }
+                AsyncEvent::ExportFinished(result) => {
+                    self.exporting = None;
+                    self.state.status_message = match result {
+                        Ok(path) => {
+                            let message = format!("Saved: {}", path.display());
+                            self.exported = Some((path, message.clone()));
+                            message
+                        }
+                        Err(err) if err.kind() == std::io::ErrorKind::Interrupted => err.to_string(),
+                        Err(err) => format!("Export failed: {err}"),
+                    };
+                }
                 AsyncEvent::MetadataLoadedA(meta) => {
                     if let Some(f) = self.state.file_a.as_mut().filter(|file| file.file_path == meta.file_path) {
                         f.resolution = meta.resolution();
@@ -835,7 +960,10 @@ impl eframe::App for LumieApp {
                         item.metadata = Some(metadata);
                     }
                 }
-                AsyncEvent::WatchedFolderSync { added, removed } => {
+                AsyncEvent::WatchedFolderSync { folder, added, removed } => {
+                    if !self.state.folder_sync_enabled || self.state.watched_folder.as_ref() != Some(&folder) {
+                        continue;
+                    }
                     let mut changed = false;
                     let selection_path = self.state.selected_playlist_index
                         .and_then(|index| self.state.playlist.get(index))
@@ -943,7 +1071,7 @@ impl eframe::App for LumieApp {
                     }
 
                     if !added.is_empty() || !removed.is_empty() {
-                        let _ = tx.send(AsyncEvent::WatchedFolderSync { added, removed });
+                        let _ = tx.send(AsyncEvent::WatchedFolderSync { folder: watched_dir, added, removed });
                         ctx.request_repaint();
                     }
                 });
@@ -998,11 +1126,12 @@ impl eframe::App for LumieApp {
 
             if self.state.is_compare_mode {
                 ui.separator();
+                let fps_b = self.fps_b();
                 let compare_action = render_compare_controls(
                     ui,
                     self.state.compare_layout,
                     self.coordinator.audio_source,
-                    self.coordinator.offset_seconds,
+                    self.coordinator.offset_frames(fps_b),
                     &mut self.state.split_wipe.split_position,
                     &mut self.state.split_wipe.orientation,
                     &mut self.state.linked_zoom,
@@ -1011,12 +1140,8 @@ impl eframe::App for LumieApp {
                 if let Some(src) = compare_action.set_audio_source {
                     let _ = self.coordinator.set_audio_source(src, &mut self.player_a, &mut self.player_b);
                 }
-                if let Some(delta) = compare_action.adjust_offset {
-                    let new_off = self.coordinator.offset_seconds + delta;
-                    let _ = self.coordinator.update_offset(new_off, &mut self.player_a, &mut self.player_b);
-                }
-                if compare_action.reset_offset {
-                    let _ = self.coordinator.update_offset(0.0, &mut self.player_a, &mut self.player_b);
+                if let Some(delta) = compare_action.offset_delta {
+                    self.adjust_compare_offset(delta);
                 }
             }
         });
@@ -1092,6 +1217,7 @@ impl eframe::App for LumieApp {
                 self.player_a.is_loaded && !self.player_a.is_paused,
                 &self.coordinator,
                 &self.state.time_display_format,
+                export_dialog::unavailable(&self.state, &self.coordinator, self.exporting.is_some()),
             ) {
                 match command {
                     PlaybackCommand::Shortcut(action) => self.execute_action(ctx, action),
@@ -1104,11 +1230,16 @@ impl eframe::App for LumieApp {
                 }
             }
             ui.separator();
+            self.export_status(ui);
+            if self.exported.as_ref().is_some_and(|(_, message)| message != &self.state.status_message) {
+                self.exported = None;
+            }
             if render_status_bar(
                 ui,
                 self.state.file_a.as_ref().or(self.state.file_b.as_ref().filter(|_| self.state.is_compare_mode)),
                 &self.state.status_message,
                 &self.state.time_display_format,
+                self.exported.as_ref().map(|(path, _)| path.as_path()),
             ) {
                 let format = if self.state.time_display_format == "Frames" { "Timecode" } else { "Frames" };
                 self.state.time_display_format = format.to_owned();
@@ -1160,8 +1291,7 @@ impl eframe::App for LumieApp {
                         self.browse_playlist_files();
                     }
                     if playlist_action.clear_playlist {
-                        self.state.playlist.clear();
-                        self.state.selected_playlist_index = None;
+                        self.clear_playlist();
                     }
                     if let Some(idx) = playlist_action.remove_index {
                         if idx < self.state.playlist.len() {
@@ -1257,8 +1387,7 @@ impl eframe::App for LumieApp {
                 } else {
                     match self.state.compare_layout {
                         crate::state::app_state::CompareLayout::SideBySide => {
-                            let half_w = px_w / 2;
-                            let div_x = (px_x + half_w - 1).clamp(px_x, (px_x + px_w - 3).max(px_x));
+                            let div_x = px_x + divider_start(px_w, 0.5);
                             let left_w = (div_x - px_x).max(0);
                             let right_x = div_x + 3;
                             let right_w = ((px_x + px_w) - right_x).max(0);
@@ -1271,8 +1400,7 @@ impl eframe::App for LumieApp {
                         crate::state::app_state::CompareLayout::SplitWipe => {
                             match self.state.split_wipe.orientation {
                                 crate::state::split_wipe::SplitOrientation::Vertical => {
-                                    let split_w = ((px_w as f32) * self.state.split_wipe.split_position) as i32;
-                                    let div_x = (px_x + split_w - 1).clamp(px_x, (px_x + px_w - 3).max(px_x));
+                                    let div_x = px_x + divider_start(px_w, self.state.split_wipe.split_position);
                                     let div_rel_x = div_x - px_x;
                                     host.set_clip_region_a(0, 0, div_rel_x, px_h);
                                     host.set_clip_region_b(div_rel_x + 3, 0, px_w, px_h);
@@ -1281,8 +1409,7 @@ impl eframe::App for LumieApp {
                                     host.set_divider_geometry(div_x, px_y, 3, px_h, true);
                                 }
                                 crate::state::split_wipe::SplitOrientation::Horizontal => {
-                                    let split_h = ((px_h as f32) * self.state.split_wipe.split_position) as i32;
-                                    let div_y = (px_y + split_h - 1).clamp(px_y, (px_y + px_h - 3).max(px_y));
+                                    let div_y = px_y + divider_start(px_h, self.state.split_wipe.split_position);
                                     let div_rel_y = div_y - px_y;
                                     host.set_clip_region_a(0, 0, px_w, div_rel_y);
                                     host.set_clip_region_b(0, div_rel_y + 3, px_w, px_h);
@@ -1299,6 +1426,23 @@ impl eframe::App for LumieApp {
 
         // Dialogs
         let is_embedded = self.state.screenshot_path.is_some();
+        if self.preview_export.is_some() {
+            self.coordinator.loop_start = Some(2.0);
+            self.coordinator.loop_end = Some(6.5);
+            self.export_dialog.open = true;
+        }
+        if self.export_dialog.open {
+            let scale = ctx.pixels_per_point();
+            let size = ((viewport_rect.max * scale).ceil() - (viewport_rect.min * scale).floor()).max(egui::vec2(1., 1.));
+            if let Some(job) = export_dialog::snapshot(&self.state, &self.coordinator, &self.player_a, &self.player_b, [size.x as i32, size.y as i32]) {
+                let frames = self.coordinator.offset_frames(self.fps_b());
+                if let Some(job) = self.export_dialog.show(ctx, is_embedded, job, frames) {
+                    self.start_export(job);
+                }
+            } else {
+                self.export_dialog.open = false;
+            }
+        }
 
         render_metadata_dialog(
             ctx,
@@ -1323,8 +1467,10 @@ impl eframe::App for LumieApp {
         );
         if hotkeys_changed {
             self.settings_svc.current_mut().custom_hotkeys = self.hotkey_mgr.export_custom();
-            let _ = self.settings_svc.save();
-            self.state.status_message = "Hotkeys updated and saved".to_string();
+            self.state.status_message = match self.settings_svc.save() {
+                Ok(()) => "Hotkeys updated and saved".into(),
+                Err(error) => format!("Could not save hotkeys: {error}"),
+            };
         }
 
         if let Some(jump_sec) = render_timecode_dialog(
@@ -1338,7 +1484,11 @@ impl eframe::App for LumieApp {
         }
 
         // Automated screenshot capture support
-        if let Some(_) = &self.state.screenshot_path {
+        if self.preview_export.is_some_and(|t| t.elapsed().as_secs() < 8)
+            && export_dialog::unavailable(&self.state, &self.coordinator, false).is_some()
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        } else if self.state.screenshot_path.is_some() {
             self.state.screenshot_frame_counter += 1;
             ctx.request_repaint();
             if self.state.screenshot_frame_counter == 10 {

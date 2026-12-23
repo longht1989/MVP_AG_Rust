@@ -221,13 +221,22 @@ impl PlaybackCoordinator {
         Ok(())
     }
 
-    pub fn update_offset(&mut self, new_offset: f64, player_a: &mut MpvController, player_b: &mut MpvController) -> Result<()> {
-        self.offset_seconds = (new_offset * 1000.0).round() / 1000.0;
-        if self.mode == ViewMode::Compare && player_b.is_loaded {
-            let target_b = (player_a.time_pos - self.offset_seconds).max(0.0);
-            player_b.seek(target_b, true)?;
+    pub fn offset_frames(&self, fps_b: f64) -> Option<i64> {
+        (fps_b.is_finite() && fps_b > 0.0)
+            .then(|| (self.offset_seconds * fps_b).round() as i64)
+    }
+
+    pub fn set_offset_frames(&mut self, frames: i64, fps_b: f64, player_a: &MpvController, player_b: &mut MpvController) -> Result<()> {
+        if !fps_b.is_finite() || fps_b <= 0.0 {
+            return Err(crate::utils::error::LumieError::InvalidOperation("Video B FPS unavailable".into()));
         }
-        Ok(())
+        // Convert the absolute frame count once. Rounding each step to ms drifts at 59.94/60 fps.
+        self.update_offset(frames as f64 / fps_b, player_a, player_b)
+    }
+
+    pub fn update_offset(&mut self, new_offset: f64, player_a: &MpvController, player_b: &mut MpvController) -> Result<()> {
+        self.offset_seconds = new_offset;
+        self.align_video_b(player_a, player_b)
     }
 
     /// Periodic drift sync tick (called from update loop, throttled to 250ms)
@@ -271,7 +280,7 @@ impl PlaybackCoordinator {
         }
     }
 
-    fn loop_bounds(&self) -> Option<(f64, f64)> {
+    pub fn loop_bounds(&self) -> Option<(f64, f64)> {
         self.loop_start.zip(self.loop_end).filter(|(start, end)| start < end)
     }
 

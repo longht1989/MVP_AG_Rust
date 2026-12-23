@@ -22,6 +22,7 @@ pub fn render_playback_controls(
     playing: bool,
     playback: &PlaybackCoordinator,
     time_format: &str,
+    export_unavailable: Option<&str>,
 ) -> Option<PlaybackCommand> {
     let mut command = None;
     ui.horizontal(|ui| {
@@ -105,6 +106,19 @@ pub fn render_playback_controls(
             .inner;
         if clear.clicked() {
             command = Some(PlaybackCommand::Shortcut(actions::CLEAR_LOOP));
+        }
+        let export = ui.add_enabled_ui(export_unavailable.is_none(), |ui| {
+            icon_button(
+                ui,
+                Icon::Export,
+                "Export A-B",
+                vec2(32.0, CONTROL_ROW_HEIGHT),
+                false,
+                false,
+            )
+        }).inner;
+        if export.on_disabled_hover_text(export_unavailable.unwrap_or_default()).clicked() {
+            command = Some(PlaybackCommand::Shortcut(actions::EXPORT_AB));
         }
         ui.separator();
         let transport_start = ui.max_rect().center().x - 56.0;
@@ -240,7 +254,7 @@ mod tests {
                         UiBuilder::new().max_rect(bounds),
                     );
                     render_playback_controls(
-                        &mut ui, position, 95_000.0, 60.0, false, &playback, format,
+                        &mut ui, position, 95_000.0, 60.0, false, &playback, format, None,
                     );
                 },
             );

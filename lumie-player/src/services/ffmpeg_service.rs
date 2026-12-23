@@ -13,7 +13,7 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 pub struct FfmpegService {
     ffprobe_path: PathBuf,
-    ffmpeg_path: PathBuf,
+    pub(super) ffmpeg_path: PathBuf,
 }
 
 impl FfmpegService {

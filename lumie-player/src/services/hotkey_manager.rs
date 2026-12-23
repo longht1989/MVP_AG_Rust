@@ -21,6 +21,12 @@ pub mod actions {
     pub const TOGGLE_INSPECTOR: &str = "ToggleInspector";
     pub const TOGGLE_HOTKEYS: &str = "ToggleHotkeys";
     pub const TOGGLE_MUTE: &str = "ToggleMute";
+    pub const OFFSET_MINUS_1: &str = "CompareOffsetMinus1";
+    pub const OFFSET_PLUS_1: &str = "CompareOffsetPlus1";
+    pub const OFFSET_MINUS_10: &str = "CompareOffsetMinus10";
+    pub const OFFSET_PLUS_10: &str = "CompareOffsetPlus10";
+    pub const CLEAR_PLAYLIST: &str = "ClearPlaylist";
+    pub const EXPORT_AB: &str = "ExportAB";
     pub const OPEN_FILE_A: &str = "OpenFileA";
     pub const OPEN_FILE_B: &str = "OpenFileB";
     pub const JUMP_TO_TIMECODE: &str = "JumpToTimecode";
@@ -57,6 +63,12 @@ impl HotkeyManager {
         self.add(actions::JUMP_TO_END_LOOP_OUT, "Jump to End or Loop Out (B)", "Navigation", "ArrowRight", true, false, false);
         self.add(actions::JUMP_TO_TIMECODE, "Jump to Timecode / Frame", "Navigation", "G", true, false, false);
 
+        // Compare
+        self.add(actions::OFFSET_MINUS_1, "Offset B -1F", "Compare", "ArrowLeft", false, true, false);
+        self.add(actions::OFFSET_PLUS_1, "Offset B +1F", "Compare", "ArrowRight", false, true, false);
+        self.add(actions::OFFSET_MINUS_10, "Offset B -10F", "Compare", "ArrowLeft", false, true, true);
+        self.add(actions::OFFSET_PLUS_10, "Offset B +10F", "Compare", "ArrowRight", false, true, true);
+
         // Loop A-B
         self.add(actions::SET_LOOP_A, "Set Loop In (Start A)", "Loop", ",", false, false, false);
         self.add(actions::SET_LOOP_B, "Set Loop Out (End B)", "Loop", ".", false, false, false);
@@ -66,6 +78,8 @@ impl HotkeyManager {
         self.add(actions::OPEN_FILE_A, "Open Video A", "Media", "O", true, false, false);
         self.add(actions::OPEN_FILE_B, "Open Video B (Compare)", "Media", "O", true, false, true);
 
+        self.add(actions::CLEAR_PLAYLIST, "Clear Playlist and Close Videos", "Media", "N", true, false, false);
+        self.add(actions::EXPORT_AB, "Export A-B", "Media", "E", false, true, false);
         self.add(actions::SCREENSHOT, "Save Video Screenshot", "Media", "I", false, true, false);
 
         // View & Audio
@@ -87,6 +101,25 @@ impl HotkeyManager {
 
     pub fn bindings_mut(&mut self) -> &mut [HotkeyBinding] {
         &mut self.bindings
+    }
+
+    pub fn rebind(&mut self, action: &str, key: Key, modifiers: Modifiers) -> Result<(), String> {
+        if key == Key::Escape || (modifiers.is_none() && matches!(key, Key::F11 | Key::ArrowUp | Key::ArrowDown | Key::Enter)) {
+            return Err("Reserved key. Choose another shortcut.".into());
+        }
+        if let Some(owner) = self.match_event(key, &modifiers)
+            && owner != action
+            && let Some(binding) = self.bindings.iter().find(|b| b.action_id == owner)
+        {
+            return Err(format!("Already assigned to {}. Choose another shortcut.", binding.display_name));
+        }
+        let binding = self.bindings.iter_mut().find(|b| b.action_id == action)
+            .ok_or_else(|| "Unknown shortcut action".to_string())?;
+        binding.key = egui_key_to_str(key).into();
+        binding.ctrl = modifiers.ctrl;
+        binding.alt = modifiers.alt;
+        binding.shift = modifiers.shift;
+        Ok(())
     }
 
     pub fn load_custom(&mut self, custom: &HashMap<String, String>) {
@@ -145,33 +178,7 @@ pub fn egui_key_to_str(key: Key) -> &'static str {
         Key::Slash => "/",
         Key::Minus => "-",
         Key::Plus => "+",
-        Key::A => "A",
-        Key::B => "B",
-        Key::C => "C",
-        Key::D => "D",
-        Key::E => "E",
-        Key::F => "F",
-        Key::G => "G",
-        Key::H => "H",
-        Key::I => "I",
-        Key::J => "J",
-        Key::K => "K",
-        Key::L => "L",
-        Key::M => "M",
-        Key::N => "N",
-        Key::O => "O",
-        Key::P => "P",
-        Key::Q => "Q",
-        Key::R => "R",
-        Key::S => "S",
-        Key::T => "T",
-        Key::U => "U",
-        Key::V => "V",
-        Key::W => "W",
-        Key::X => "X",
-        Key::Y => "Y",
-        Key::Z => "Z",
-        _ => "Unknown",
+        _ => key.name(),
     }
 }
 
@@ -180,7 +187,7 @@ pub fn parse_chord(chord: &str) -> Option<(String, bool, bool, bool)> {
     if parts.is_empty() {
         return None;
     }
-    let key = parts.last()?.to_string();
+    let key = if chord.ends_with('+') { "+".to_owned() } else { parts.last()?.to_string() };
     let mut ctrl = false;
     let mut alt = false;
     let mut shift = false;

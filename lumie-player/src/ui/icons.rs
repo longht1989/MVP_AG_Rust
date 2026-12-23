@@ -2,6 +2,7 @@ use egui::{Color32, Painter, Rect, Shape, Stroke, vec2};
 
 #[derive(Clone, Copy)]
 pub(super) enum Icon {
+    Export,
     Folder,
     Add,
     Remove,
@@ -36,6 +37,11 @@ impl Icon {
         };
 
         match self {
+            Self::Export => {
+                path(&[(4., 14.), (4., 20.), (20., 20.), (20., 14.)]);
+                path(&[(12., 3.), (12., 15.)]);
+                path(&[(7., 10.), (12., 15.), (17., 10.)]);
+            }
             Self::Folder => path(&[
                 (3., 19.),
                 (3., 5.),

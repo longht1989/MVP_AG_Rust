@@ -8,23 +8,21 @@ use egui::{RichText, Slider, Ui};
 
 pub struct CompareAction {
     pub set_audio_source: Option<AudioSource>,
-    pub adjust_offset: Option<f64>,
-    pub reset_offset: bool,
+    pub offset_delta: Option<i64>,
 }
 
 pub fn render_compare_controls(
     ui: &mut Ui,
     layout: CompareLayout,
     audio_source: AudioSource,
-    offset: f64,
+    offset_frames: Option<i64>,
     split_pos: &mut f32,
     split_orient: &mut SplitOrientation,
     linked_zoom: &mut bool,
 ) -> CompareAction {
     let mut action = CompareAction {
         set_audio_source: None,
-        adjust_offset: None,
-        reset_offset: false,
+        offset_delta: None,
     };
 
     ui.horizontal(|ui| {
@@ -57,26 +55,19 @@ pub fn render_compare_controls(
 
         ui.separator();
 
-        // Offset Controls
-        ui.label(
-            RichText::new(format!("Offset B: {:+.3}s", offset))
-                .color(MONOKAI_GREEN)
-                .monospace(),
-        );
-        if ui.button("-0.1s").clicked() {
-            action.adjust_offset = Some(-0.1);
-        }
-        if ui.button("-0.01s").clicked() {
-            action.adjust_offset = Some(-0.01);
-        }
-        if ui.button("0.0s (Reset)").clicked() {
-            action.reset_offset = true;
-        }
-        if ui.button("+0.01s").clicked() {
-            action.adjust_offset = Some(0.01);
-        }
-        if ui.button("+0.1s").clicked() {
-            action.adjust_offset = Some(0.1);
+        let label = match offset_frames {
+            None => "Offset B: --".into(),
+            Some(0) => "Offset B: 0F".into(),
+            Some(n) => format!("Offset B: {n:+}F"),
+        };
+        ui.label(RichText::new(label).color(MONOKAI_GREEN).monospace())
+            .on_hover_text("One frame uses Video B's nominal FPS. Positive values delay B.");
+        for (label, delta) in [("-10F", -10), ("-1F", -1), ("0F", 0), ("+1F", 1), ("+10F", 10)] {
+            let button = ui.add_enabled(offset_frames.is_some(), egui::Button::new(label))
+                .on_disabled_hover_text("Waiting for Video B frame rate");
+            if button.clicked() {
+                action.offset_delta = Some(delta);
+            }
         }
 
         ui.separator();

@@ -77,6 +77,20 @@ impl Default for AppState {
 }
 
 impl AppState {
+    pub fn clear_playlist(&mut self) {
+        self.playlist.clear();
+        self.selected_playlist_index = None;
+        self.scroll_to_selected = false;
+        self.watched_folder = None;
+        self.file_a = None;
+        self.file_b = None;
+        self.is_compare_mode = false;
+        self.waveform_data.clear();
+        self.show_metadata_dialog = false;
+        self.show_jump_dialog = false;
+        self.jump_input_text.clear();
+    }
+
     /// Clears any prior playlist items and replaces them with entries from a newly chosen watched folder.
     pub fn replace_playlist_with_folder(&mut self, folder: std::path::PathBuf, entries: &[std::path::PathBuf]) {
         self.playlist.clear();
