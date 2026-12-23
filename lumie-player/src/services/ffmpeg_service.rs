@@ -275,3 +275,62 @@ fn parse_frame_rate(rfr: &str) -> f64 {
     }
     rfr.parse::<f64>().unwrap_or(0.0)
 }
+
+
+impl FfmpegService {
+    /// Bound extra IO to small local, single-track MP4 videos likely to be VFR.
+    /// Other files use mpv's decoded PTS and frame-back-step on overshoot.
+    pub(crate) async fn presentation_times(&self, meta: &MediaMetadata) -> Option<Vec<f64>> {
+        let path = Path::new(&meta.file_path);
+        if meta.file_size_bytes > 128 * 1024 * 1024 || meta.file_path.starts_with(r"\\")
+            || !path.extension()?.eq_ignore_ascii_case("mp4")
+            || !matches!(meta.video_codec.as_str(), "h264" | "hevc")
+        {
+            return None;
+        }
+        let json: serde_json::Value = serde_json::from_str(&meta.raw_json).ok()?;
+        let mut videos = json["streams"].as_array()?.iter().filter(|s| s["codec_type"] == "video");
+        let video = videos.next()?;
+        let count = video["nb_frames"].as_str()?.parse::<usize>().ok()?;
+        if videos.next().is_some() || !(2..=100_000).contains(&count)
+            || video["start_time"].as_str()?.parse::<f64>().ok()? != 0.0
+            || json["format"]["start_time"].as_str()?.parse::<f64>().ok()? != 0.0
+            || video["avg_frame_rate"] == video["r_frame_rate"]
+        {
+            return None;
+        }
+        let mut cmd = Command::new(&self.ffprobe_path);
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.args(["-v","error","-select_streams","v:0","-read_intervals","%+#100001",
+            "-show_entries","packet=pts_time,flags","-of","csv=p=0"])
+            .arg(path).stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
+        let output = tokio::time::timeout(std::time::Duration::from_secs(5), cmd.output()).await.ok()?.ok()?;
+        if !output.status.success() { return None; }
+        packet_times(std::str::from_utf8(&output.stdout).ok()?, count)
+    }
+}
+
+fn packet_times(csv: &str, count: usize) -> Option<Vec<f64>> {
+    let mut times = Vec::with_capacity(count);
+    for line in csv.lines() {
+        let (pts, flags) = line.split_once(',')?;
+        let pts = pts.parse::<f64>().ok()?;
+        if !pts.is_finite() || flags.contains('D') || flags.contains('C') {
+            return None;
+        }
+        times.push(pts);
+    }
+    // Packet order is decode order, which can differ from presentation order.
+    times.sort_unstable_by(f64::total_cmp);
+    (times.len() == count && times.first() == Some(&0.0)
+        && times.windows(2).all(|w| w[0] < w[1])).then_some(times)
+}
+
+#[test]
+fn packet_index_reorders_b_frames_and_rejects_incomplete_streams() {
+    assert_eq!(packet_times("0,K__\n0.08,___\n0.04,___",3),Some(vec![0.,0.04,0.08]));
+    for csv in ["0,K__", "0,K__\n0,___","0,K__\n0.1,_D_","0,K__\nN/A,___"] {
+        assert!(packet_times(csv,2).is_none());
+    }
+}

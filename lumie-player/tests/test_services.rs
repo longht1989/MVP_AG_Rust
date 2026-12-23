@@ -698,6 +698,17 @@ fn compare_frame_offsets_and_unload() {
         assert!((b.time_pos - target).abs() < 1e-8);
         wait(&mut b, &|p| p.get_double_property("time-pos").is_ok_and(|t| (t-target).abs() < 0.002));
     }
+    // Moving across the offset boundary must hold B, then resume with A.
+    coord.set_offset_frames(30, 60.0, &a, &mut b).unwrap();
+    a.play().unwrap();
+    b.play().unwrap();
+    coord.seek(0.25, true, &mut a, &mut b).unwrap();
+    assert!(b.get_bool_property("pause").unwrap());
+    assert_eq!(b.time_pos, 0.0);
+    coord.seek(2.0, true, &mut a, &mut b).unwrap();
+    assert!(!b.get_bool_property("pause").unwrap());
+    assert_eq!(b.time_pos, 1.5);
+    coord.pause(&mut a, &mut b).unwrap();
     coord.set_offset_frames(10, 30000.0 / 1001.0, &a, &mut b).unwrap();
     assert!((coord.offset_seconds - 1001.0 / 3000.0).abs() < 1e-10);
     for player in [&mut a, &mut b] {

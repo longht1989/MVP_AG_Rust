@@ -10,9 +10,39 @@ use crate::services::{
     AudioSource, FfmpegService, HotkeyManager, LoopMode, MpvController, PlaybackCoordinator,
     SettingsService, ViewMode, WaveformService,
 };
+use crate::services::release_seek::ReleaseSeek;
 use crate::state::{AppState, split_wipe::divider_start};
 use crate::ui::*;
 use crate::utils::platform::VideoHost;
+
+#[derive(Default)]
+struct Scrub {
+    target: Option<f64>,
+    dispatched: Option<(f64, std::time::Instant)>,
+    changed: Option<std::time::Instant>,
+    started: Option<std::time::Instant>,
+}
+
+impl Scrub {
+    fn preview_due(&mut self, target: f64, dual: bool, now: std::time::Instant) -> bool {
+        use std::time::Duration;
+        let start = *self.started.get_or_insert(now);
+        if self.target != Some(target) {
+            self.changed = Some(now);
+        }
+        self.target = Some(target);
+        let last = self.dispatched.map_or(start, |(_, sent)| sent);
+        if self.dispatched.is_some_and(|(prev, sent)| {
+            prev == target || now.duration_since(sent) < Duration::from_millis(50)
+        }) {
+            return false;
+        }
+        // Delay expensive paired exact seeks until a short dwell, but update
+        // during long continuous drags even if the pointer never stops.
+        !dual || now.duration_since(last) >= Duration::from_millis(200)
+            || self.changed.is_some_and(|t| now.duration_since(t) >= Duration::from_millis(50))
+    }
+}
 
 struct ActiveExport {
     cancel: Option<tokio::sync::oneshot::Sender<()>>,
@@ -23,6 +53,7 @@ struct ActiveExport {
 pub enum AsyncEvent {
     ExportProgress(f32),
     ExportFinished(std::io::Result<std::path::PathBuf>),
+    PresentationTimes { path: String, times: Vec<f64>, is_b: bool },
     MetadataLoadedA(MediaMetadata),
     MetadataLoadedB(MediaMetadata),
     WaveformLoaded { path: String, peaks: Vec<f32> },
@@ -101,6 +132,10 @@ pub struct LumieApp {
     capture: Option<Vec<(bool, std::path::PathBuf)>>,
     last_folder_sync_check: std::time::Instant,
     pending_initial_files: Vec<String>,
+    scrub: Scrub,
+    release: Option<ReleaseSeek>,
+    seek_bench: Option<crate::services::seek_bench::SeekBench>,
+    gpu_bench: Option<crate::services::gpu_bench::Benchmark>,
 }
 
 impl LumieApp {
@@ -171,6 +206,10 @@ impl LumieApp {
             capture: None,
             last_folder_sync_check: std::time::Instant::now(),
             pending_initial_files: Vec::new(),
+            scrub: Scrub::default(),
+            release: None,
+            seek_bench: crate::services::seek_bench::SeekBench::new(initial_args.len() == 3),
+            gpu_bench: crate::services::gpu_bench::Benchmark::from_env(),
         };
 
         let mut screenshot_path = None;
@@ -268,7 +307,76 @@ impl LumieApp {
         );
     }
 
+    fn finish_release(&mut self) {
+        if let Some(seek) = self.release.take()
+            && let Err(err) = seek.finish(&mut self.player_a, &mut self.player_b)
+        {
+            self.state.status_message = format!("Resume failed: {err}");
+        }
+    }
+
+    fn scrub_to(&mut self, target: f64, preview: bool) {
+        if !preview && self.scrub.target.is_some() {
+            self.scrub = Scrub::default();
+            let resume = self.release.take().map_or(!self.player_a.is_paused, |s| s.resume);
+            match ReleaseSeek::begin(&self.coordinator, &mut self.player_a, &mut self.player_b, target, resume) {
+                Ok(seek) => self.release = Some(seek),
+                Err(err) => self.state.status_message = format!("Seek failed: {err}"),
+            }
+            return;
+        }
+        self.finish_release();
+        let dual = self.coordinator.mode == ViewMode::Compare && self.player_b.is_loaded;
+        if preview {
+            let now = std::time::Instant::now();
+            if !self.scrub.preview_due(target, dual, now) {
+                return;
+            }
+            if self.scrub.dispatched.is_some() && (self.player_a.get_bool_property("seeking").unwrap_or(false)
+                || (dual && self.player_b.get_bool_property("seeking").unwrap_or(false))) {
+                return;
+            }
+            self.scrub.dispatched = Some((target, now));
+        } else {
+            self.scrub = Scrub::default();
+        }
+
+        // Independent keyframes need not coincide across two different GOPs.
+        let result = if preview && !dual {
+            self.player_a.preview_keyframe(target)
+        } else {
+            self.coordinator.seek(target, true, &mut self.player_a, &mut self.player_b)
+        };
+        if let Err(err) = result {
+            self.state.status_message = format!("Seek failed: {err}");
+        }
+    }
+
+    fn probe_active_video(&self, path: &str, is_b: bool) {
+        let ffmpeg = self.ffmpeg_svc.clone();
+        let tx = self.async_tx.clone();
+        let path = path.to_owned();
+        let ctx = self.ui_ctx.clone();
+        self.tokio_rt.spawn(async move {
+            if let Ok(meta) = ffmpeg.get_metadata(&path).await {
+                let event = if is_b {
+                    AsyncEvent::MetadataLoadedB(meta.clone())
+                } else {
+                    AsyncEvent::MetadataLoadedA(meta.clone())
+                };
+                let _ = tx.send(event);
+                ctx.request_repaint();
+                if let Some(times) = ffmpeg.presentation_times(&meta).await {
+                    let _ = tx.send(AsyncEvent::PresentationTimes { path, times, is_b });
+                    ctx.request_repaint();
+                }
+            }
+        });
+    }
+
     pub fn load_video_a(&mut self, path: &str) {
+        self.finish_release();
+        self.scrub = Scrub::default();
         if !std::path::Path::new(path).is_file() {
             self.state.status_message = format!("Video A file not found: {path}");
             return;
@@ -290,20 +398,13 @@ impl LumieApp {
             self.probe_playlist_item(path);
         }
 
-        let ffmpeg = self.ffmpeg_svc.clone();
-        let tx = self.async_tx.clone();
-        let path_buf = std::path::PathBuf::from(path);
-        let ctx = self.ui_ctx.clone();
-        self.tokio_rt.spawn(async move {
-            if let Ok(meta) = ffmpeg.get_metadata(path_buf).await {
-                let _ = tx.send(AsyncEvent::MetadataLoadedA(meta));
-                ctx.request_repaint();
-            }
-        });
+        self.probe_active_video(path, false);
 
     }
 
     pub fn load_video_b(&mut self, path: &str) {
+        self.finish_release();
+        self.scrub = Scrub::default();
         if !std::path::Path::new(path).is_file() {
             self.state.status_message = format!("Video B file not found: {path}");
             return;
@@ -327,16 +428,7 @@ impl LumieApp {
             self.probe_playlist_item(path);
         }
 
-        let ffmpeg = self.ffmpeg_svc.clone();
-        let tx = self.async_tx.clone();
-        let path_buf = std::path::PathBuf::from(path);
-        let ctx = self.ui_ctx.clone();
-        self.tokio_rt.spawn(async move {
-            if let Ok(meta) = ffmpeg.get_metadata(path_buf).await {
-                let _ = tx.send(AsyncEvent::MetadataLoadedB(meta));
-                ctx.request_repaint();
-            }
-        });
+        self.probe_active_video(path, true);
 
     }
 
@@ -545,6 +637,8 @@ impl LumieApp {
     }
 
     fn clear_playlist(&mut self) {
+        self.release = None;
+        self.scrub = Scrub::default();
         let a = self.player_a.unload();
         let b = self.player_b.unload();
         self.coordinator.clear_loop();
@@ -567,6 +661,7 @@ impl LumieApp {
         if !self.state.is_compare_mode {
             return;
         }
+        self.finish_release();
         let fps_b = self.fps_b();
         let Some(current) = self.coordinator.offset_frames(fps_b) else { return };
         let frames = if delta == 0 { 0 } else { current.saturating_add(delta) };
@@ -576,6 +671,18 @@ impl LumieApp {
     }
 
     fn execute_action(&mut self, ctx: &egui::Context, action_id: &str) {
+        if let Some(seek) = &mut self.release {
+            match action_id {
+                actions::PLAY_PAUSE => {
+                    seek.resume = !seek.resume;
+                    return;
+                }
+                actions::FRAME_STEP_FORWARD | actions::FRAME_STEP_BACKWARD => self.release = None,
+                actions::SEEK_FORWARD_1S | actions::SEEK_BACKWARD_1S
+                | actions::JUMP_TO_START_LOOP_IN | actions::JUMP_TO_END_LOOP_OUT => self.finish_release(),
+                _ => {}
+            }
+        }
         match action_id {
             actions::OFFSET_MINUS_1 => self.adjust_compare_offset(-1),
             actions::OFFSET_PLUS_1 => self.adjust_compare_offset(1),
@@ -751,6 +858,7 @@ impl LumieApp {
         if self.state.is_compare_mode == enabled {
             return;
         }
+        self.finish_release();
         self.state.is_compare_mode = enabled;
         let mode = if enabled { ViewMode::Compare } else { ViewMode::Single };
         let _ = self.coordinator.set_view_mode(mode, &mut self.player_a, &mut self.player_b);
@@ -876,6 +984,12 @@ impl LumieApp {
 }
 
 impl eframe::App for LumieApp {
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        if let Some(bench) = &mut self.seek_bench {
+            bench.input(input);
+        }
+    }
+
     fn on_exit(&mut self, _: Option<&egui_glow::glow::Context>) {
         if let Some(mut active) = self.exporting.take() {
             drop(active.cancel.take());
@@ -887,6 +1001,25 @@ impl eframe::App for LumieApp {
         let compare_ready = self.player_a.is_loaded && self.player_b.is_loaded;
         self.player_a.poll_events();
         self.player_b.poll_events();
+        let mut settled = self.release.is_none();
+        if let Some(seek) = &mut self.release {
+            match seek.ready(&mut self.player_a, &mut self.player_b) {
+                Ok(done) => settled = done,
+                Err(err) => {
+                    self.state.status_message = format!("Seek failed: {err}");
+                    self.finish_release();
+                }
+            }
+        }
+        if settled {
+            if let Some(bench) = &mut self.seek_bench {
+                bench.tick(ctx, &mut self.coordinator, &mut self.player_a, &mut self.player_b);
+            }
+            self.finish_release();
+        }
+        if let Some(bench) = &mut self.gpu_bench {
+            bench.tick(ctx, &self.player_a, &self.player_b);
+        }
 
         if let Some(error) = self.player_a.playback_error.take()
             && let Some(file) = self.state.file_a.take()
@@ -902,10 +1035,12 @@ impl eframe::App for LumieApp {
 
         if !compare_ready && self.player_a.is_loaded && self.player_b.is_loaded {
             let _ = self.coordinator.align_video_b(&self.player_a, &mut self.player_b);
-        } else {
+        } else if self.scrub.target.is_none() && self.release.is_none() {
             self.coordinator.sync_tick(&mut self.player_a, &mut self.player_b);
         }
-        let _ = self.coordinator.check_loop_boundary(&mut self.player_a);
+        if self.scrub.target.is_none() && self.release.is_none() {
+            let _ = self.coordinator.check_loop_boundary(&mut self.player_a);
+        }
 
         while let Ok(ev) = self.async_rx.try_recv() {
             match ev {
@@ -925,6 +1060,12 @@ impl eframe::App for LumieApp {
                         Err(err) if err.kind() == std::io::ErrorKind::Interrupted => err.to_string(),
                         Err(err) => format!("Export failed: {err}"),
                     };
+                }
+                AsyncEvent::PresentationTimes {path, times, is_b} => {
+                    let player = if is_b { &mut self.player_b } else { &mut self.player_a };
+                    if player.current_file == path {
+                        player.presentation_times = times;
+                    }
                 }
                 AsyncEvent::MetadataLoadedA(meta) => {
                     if let Some(f) = self.state.file_a.as_mut().filter(|file| file.file_path == meta.file_path) {
@@ -1085,8 +1226,24 @@ impl eframe::App for LumieApp {
         // Initialize Win32 child window host if not already done
         if self.video_host.is_none() {
             if let Some(host) = VideoHost::try_init() {
-                let _ = self.player_a.attach_wid(host.hwnd_a as isize);
-                let _ = self.player_b.attach_wid(host.hwnd_b as isize);
+                for (id, player, hwnd) in [
+                    ("A", &mut self.player_a, host.hwnd_a),
+                    ("B", &mut self.player_b, host.hwnd_b),
+                ] {
+                    if let Err(err) = player.attach_wid(hwnd as isize) {
+                        self.state.status_message = format!("Video {id} initialization failed: {err}");
+                        tracing::error!("{}", self.state.status_message);
+                        if let Some(bench) = &mut self.gpu_bench {
+                            bench.fail(&self.state.status_message);
+                        }
+                    }
+                }
+                if let Some(bench) = &mut self.gpu_bench {
+                    bench.configure(&self.player_a, &self.player_b, self.pending_initial_files.len() > 1);
+                    if std::env::var("LUMIE_GPU_LAYOUT").as_deref() == Ok("split") {
+                        self.state.compare_layout = crate::state::CompareLayout::SplitWipe;
+                    }
+                }
                 self.video_host = Some(host);
             }
         }
@@ -1161,15 +1318,16 @@ impl eframe::App for LumieApp {
                     ui,
                     &self.state.waveform_data,
                     &mut self.waveform_bars,
-                    self.player_a.time_pos,
+                    self.scrub.target.unwrap_or(self.player_a.time_pos),
                     self.player_a.duration,
                     self.coordinator.loop_start,
                     self.coordinator.loop_end,
                     46.0,
                     empty_message,
                 );
+                if let Some(bench) = &mut self.seek_bench { bench.rects[1] = wf_action.rect; }
                 if let Some(seek_to) = wf_action.seek_to {
-                    let _ = self.coordinator.seek(seek_to, true, &mut self.player_a, &mut self.player_b);
+                    self.scrub_to(seek_to, wf_action.preview);
                 }
                 if let Some((new_start, new_end)) = wf_action.update_loop_range {
                     self.coordinator.loop_start = new_start;
@@ -1187,7 +1345,7 @@ impl eframe::App for LumieApp {
 
             let timeline_action = render_timeline(
                 ui,
-                self.player_a.time_pos,
+                self.scrub.target.unwrap_or(self.player_a.time_pos),
                 self.player_a.duration,
                 self.player_a.fps,
                 self.coordinator.loop_start,
@@ -1195,8 +1353,9 @@ impl eframe::App for LumieApp {
                 &self.state.time_display_format,
             );
 
+            if let Some(bench) = &mut self.seek_bench { bench.rects[0] = timeline_action.rect; }
             if let Some(seek_to) = timeline_action.seek_to {
-                let _ = self.coordinator.seek(seek_to, true, &mut self.player_a, &mut self.player_b);
+                self.scrub_to(seek_to, timeline_action.preview);
             }
             if let Some((new_start, new_end)) = timeline_action.update_loop_range {
                 self.coordinator.loop_start = new_start;
@@ -1214,7 +1373,7 @@ impl eframe::App for LumieApp {
                 self.player_a.time_pos,
                 self.player_a.duration,
                 self.player_a.fps,
-                self.player_a.is_loaded && !self.player_a.is_paused,
+                self.player_a.is_loaded && self.release.as_ref().map_or(!self.player_a.is_paused, |s| s.resume),
                 &self.coordinator,
                 &self.state.time_display_format,
                 export_dialog::unavailable(&self.state, &self.coordinator, self.exporting.is_some()),
@@ -1480,6 +1639,7 @@ impl eframe::App for LumieApp {
             self.player_a.fps,
             is_embedded,
         ) {
+            self.finish_release();
             let _ = self.coordinator.seek(jump_sec, true, &mut self.player_a, &mut self.player_b);
         }
 
@@ -1513,6 +1673,17 @@ impl eframe::App for LumieApp {
             }
         }
 
+        if self.release.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(5));
+        }
+        if let Some(target) = self.scrub.target {
+            if ctx.input(|i| i.pointer.any_down() && i.focused) {
+                ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            } else {
+                // A cancelled drag may lose the release coordinate.
+                self.scrub_to(target, false);
+            }
+        }
         let active_players = [
             (self.state.file_a.is_some(), &self.player_a),
             (self.state.is_compare_mode && self.state.file_b.is_some(), &self.player_b),
@@ -1527,5 +1698,36 @@ impl eframe::App for LumieApp {
             let remaining = std::time::Duration::from_secs(1).saturating_sub(self.last_folder_sync_check.elapsed());
             ctx.request_repaint_after(remaining);
         }
+    }
+}
+
+#[cfg(test)]
+mod scrub_tests {
+    use super::Scrub;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn latest_target_survives_throttling_and_no_duplicate_preview() {
+        let now = Instant::now();
+        let mut s = Scrub::default();
+        assert!(s.preview_due(1.0, false, now));
+        s.dispatched = Some((1.0, now));
+        assert!(!s.preview_due(2.0, false, now + Duration::from_millis(10)));
+        assert_eq!(s.target, Some(2.0));
+        assert!(s.preview_due(3.0, false, now + Duration::from_millis(50)));
+        s.dispatched = Some((3.0, now + Duration::from_millis(50)));
+        assert!(!s.preview_due(3.0, false, now + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn dual_preview_waits_for_dwell_or_continuous_drag_limit() {
+        let now = Instant::now();
+        let mut s = Scrub::default();
+        assert!(!s.preview_due(1.0, true, now));
+        assert!(!s.preview_due(2.0, true, now + Duration::from_millis(40)));
+        assert!(s.preview_due(2.0, true, now + Duration::from_millis(90)));
+        s.dispatched = Some((2.0, now + Duration::from_millis(90)));
+        assert!(!s.preview_due(3.0, true, now + Duration::from_millis(270)));
+        assert!(s.preview_due(4.0, true, now + Duration::from_millis(290)));
     }
 }

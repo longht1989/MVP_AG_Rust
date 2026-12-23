@@ -1,0 +1,5 @@
+"Run","Samples","CPUcores","VideoDecode","GPU3D","Copy","RAMMiB","VRAMMiB","DecoderA","PlaybackA","A-decoder-frame-drop-count","A-frame-drop-count","A-vo-delayed-frame-count","DecoderB","PlaybackB","B-decoder-frame-drop-count","B-frame-drop-count","B-vo-delayed-frame-count"
+"1-auto-safe-gpu-next","7","1.081","39.065","22.247","0.084","298.173","715.219","d3d11va","0.999","0","0","0","d3d11va","0.999","0","0","0"
+"1-auto-safe-gpu","7","1.064","38.991","22.351","0.083","290.089","715.188","d3d11va","0.999","0","0","0","d3d11va","0.999","0","0","0"
+"2-auto-safe-gpu-next","7","1.056","39.796","22.158","0.086","292.75","716.669","d3d11va","0.999","0","0","0","d3d11va","0.999","0","0","0"
+"2-auto-safe-gpu","7","1.061","40.505","22.972","0.083","301.241","715.208","d3d11va","1.001","0","0","0","d3d11va","0.999","0","0","0"

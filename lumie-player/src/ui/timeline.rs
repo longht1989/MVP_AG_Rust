@@ -2,7 +2,19 @@ use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use crate::ui::theme::*;
 use crate::utils::timecode::{calculate_frame, format_timecode};
 
+// The final PointerMoved and PointerButton events can arrive in one egui frame.
+pub(super) fn release_seek(ui: &Ui, id: egui::Id, rect: Rect, duration: f64) -> Option<f64> {
+    let AbDragMode::Seek { grab_offset_x } = ui.data(|d| d.get_temp(id))? else {
+        return None;
+    };
+    let pos = ui.input(|i| i.pointer.interact_pos())?;
+    let ratio = ((pos.x - grab_offset_x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+    (duration > 0.0).then_some(ratio as f64 * duration)
+}
+
 pub struct TimelineAction {
+    pub rect: Rect,
+    pub preview: bool,
     pub seek_to: Option<f64>,
     pub update_loop_range: Option<(Option<f64>, Option<f64>)>,
 }
@@ -191,6 +203,8 @@ pub fn render_timeline(
     time_format: &str,
 ) -> TimelineAction {
     let mut action = TimelineAction {
+        rect: Rect::NOTHING,
+        preview: false,
         seek_to: None,
         update_loop_range: None,
     };
@@ -202,6 +216,7 @@ pub fn render_timeline(
 
         let desired_size = Vec2::new(ui.available_width(), 54.0);
         let (rect, response) = ui.allocate_exact_size(desired_size, Sense::click_and_drag());
+        action.rect = rect;
         let painter = ui.painter_at(rect);
 
         let drag_id = ui.id().with("timeline_ab_drag_mode");
@@ -299,6 +314,7 @@ pub fn render_timeline(
                     AbDragMode::Seek { grab_offset_x } => {
                         let effective_x = pos.x - grab_offset_x;
                         let ratio = ((effective_x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                        action.preview = true;
                         action.seek_to = Some(ratio * total_dur);
                         ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
                     }
@@ -309,6 +325,8 @@ pub fn render_timeline(
 
         // 3. Clear drag state on stop
         if response.drag_stopped() {
+            action.seek_to = crate::ui::timeline::release_seek(ui, drag_id, rect, duration);
+            action.preview = false;
             ui.data_mut(|d| d.remove::<AbDragMode>(drag_id));
         }
 

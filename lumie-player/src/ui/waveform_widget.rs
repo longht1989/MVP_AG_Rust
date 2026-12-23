@@ -6,6 +6,8 @@ use crate::ui::timeline::{
 use crate::utils::timecode::format_timecode;
 
 pub struct WaveformAction {
+    pub rect: Rect,
+    pub preview: bool,
     pub seek_to: Option<f64>,
     pub update_loop_range: Option<(Option<f64>, Option<f64>)>,
 }
@@ -69,12 +71,15 @@ pub fn render_waveform(
     empty_message: &str,
 ) -> WaveformAction {
     let mut action = WaveformAction {
+        rect: Rect::NOTHING,
+        preview: false,
         seek_to: None,
         update_loop_range: None,
     };
 
     let desired_size = Vec2::new(ui.available_width(), height);
     let (rect, response) = ui.allocate_exact_size(desired_size, Sense::click_and_drag());
+    action.rect = rect;
     let painter = ui.painter_at(rect);
 
     // Background
@@ -168,6 +173,7 @@ pub fn render_waveform(
                     if duration > 0.0 {
                         let effective_x = pos.x - grab_offset_x;
                         let ratio = ((effective_x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                        action.preview = true;
                         action.seek_to = Some(ratio * duration);
                         ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::ResizeHorizontal);
                     }
@@ -179,6 +185,8 @@ pub fn render_waveform(
 
     // 3. Clear drag state on stop
     if response.drag_stopped() {
+        action.seek_to = crate::ui::timeline::release_seek(ui, drag_id, rect, duration);
+        action.preview = false;
         ui.data_mut(|d| d.remove::<AbDragMode>(drag_id));
     }
 

@@ -133,7 +133,14 @@ impl PlaybackCoordinator {
         player_a.seek(seconds, exact)?;
         if self.mode == ViewMode::Compare && player_b.is_loaded {
             let target_b = seconds - self.offset_seconds;
-            player_b.seek(target_b.max(0.0), exact)?;
+            let valid = (0.0..player_b.duration).contains(&target_b);
+            if !valid && !player_b.is_paused {
+                player_b.pause()?;
+            }
+            player_b.seek(target_b.clamp(0.0, player_b.duration.max(0.0)), exact)?;
+            if valid && player_b.is_paused && !player_a.is_paused {
+                player_b.play()?;
+            }
         }
         Ok(())
     }
@@ -265,6 +272,12 @@ impl PlaybackCoordinator {
             return;
         }
 
+        // A seek can take several ticks on long GOPs. Do not restart B mid-decode.
+        if player_a.get_bool_property("seeking").unwrap_or(false)
+            || player_b.get_bool_property("seeking").unwrap_or(false)
+        {
+            return;
+        }
         if player_b.is_paused && !player_a.is_paused {
             self.auto_sync_seeks.resumes += 1;
             let _ = player_b.seek(target_b, false);

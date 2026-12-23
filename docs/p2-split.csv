@@ -1,0 +1,3 @@
+"Run","Samples","CPUcores","VideoDecode","GPU3D","Copy","RAMMiB","VRAMMiB","DecoderA","PlaybackA","A-decoder-frame-drop-count","A-frame-drop-count","A-vo-delayed-frame-count","DecoderB","PlaybackB","B-decoder-frame-drop-count","B-frame-drop-count","B-vo-delayed-frame-count"
+"1-auto-safe-gpu-next","7","1.076","40.954","22.428","0.084","306.905","717.601","d3d11va","0.999","0","0","0","d3d11va","0.999","0","0","0"
+"1-auto-safe-gpu","7","1.079","41.68","23.786","0.082","298.971","717.584","d3d11va","0.999","0","0","0","d3d11va","1.001","0","0","0"

@@ -18,7 +18,11 @@ pub struct MpvController {
     pub pan_x: f64,
     pub pan_y: f64,
     pub screenshot_result: Option<bool>,
+    pub(crate) presentation_times: Vec<f64>,
+    pub(crate) restart_count: u64,
+    pub(crate) seek_count: u64,
     pub current_file: String,
+    pub(crate) adapter_log: Vec<String>,
 }
 
 unsafe impl Send for MpvController {}
@@ -66,7 +70,11 @@ impl MpvController {
                 pan_x: 0.0,
                 pan_y: 0.0,
                 screenshot_result: None,
+                presentation_times: Vec::new(),
+                restart_count: 0,
+                seek_count: 0,
                 current_file: String::new(),
+                adapter_log: Vec::new(),
             })
         }
     }
@@ -79,6 +87,7 @@ impl MpvController {
         let normalized = path.replace('\\', "/");
         let cmd = format!("loadfile \"{}\" replace", normalized);
         self.command_string(&cmd)?;
+        self.presentation_times = Vec::new();
         self.current_file = path.to_string();
         self.is_loaded = false;
         self.is_ended = false;
@@ -89,6 +98,7 @@ impl MpvController {
 
     pub fn unload(&mut self) -> Result<()> {
         self.command_string("stop")?;
+        self.presentation_times = Vec::new();
         self.current_file.clear();
         self.is_paused = true;
         self.is_loaded = false;
@@ -121,9 +131,17 @@ impl MpvController {
     }
 
     pub fn seek(&mut self, seconds: f64, exact: bool) -> Result<()> {
-        let flag = if exact { "absolute+exact" } else { "absolute" };
+        self.seek_absolute(seconds, if exact { "absolute+exact" } else { "absolute" })
+    }
+
+    pub(crate) fn preview_keyframe(&mut self, seconds: f64) -> Result<()> {
+        self.seek_absolute(seconds, "absolute+keyframes")
+    }
+
+    fn seek_absolute(&mut self, seconds: f64, flag: &str) -> Result<()> {
         let cmd = format!("seek {:.9} {}", seconds.max(0.0), flag);
-        let _ = self.command_string(&cmd);
+        self.command_string(&cmd)?;
+        self.seek_count += 1;
         self.time_pos = seconds.max(0.0);
         self.is_ended = false;
         Ok(())
@@ -292,6 +310,19 @@ impl MpvController {
         Ok(())
     }
 
+    pub(crate) fn property_text(&self, name: &str) -> Option<String> {
+        let key = CString::new(name).ok()?;
+        unsafe {
+            let value = mpv_get_property_string(self.handle, key.as_ptr());
+            if value.is_null() {
+                return None;
+            }
+            let text = CStr::from_ptr(value).to_string_lossy().into_owned();
+            mpv_free(value.cast());
+            Some(text)
+        }
+    }
+
     pub fn get_double_property(&self, name: &str) -> Result<f64> {
         let c_name = CString::new(name).map_err(|_| LumieError::InvalidOperation("Invalid property name".to_string()))?;
         let mut val: f64 = 0.0;
@@ -328,6 +359,16 @@ impl MpvController {
                     break;
                 }
 
+                if event.event_id == mpv_event_id_MPV_EVENT_LOG_MESSAGE && !event.data.is_null() {
+                    let msg = &*event.data.cast::<mpv_event_log_message>();
+                    let line = CStr::from_ptr(msg.text).to_string_lossy();
+                    let lower = line.to_ascii_lowercase();
+                    if self.adapter_log.len() < 8 && ["adapter", "vendor id", "device name", "renderer:", "nvidia geforce", "amd radeon", "intel(r)"]
+                        .iter().any(|key| lower.contains(key)) && !line.contains(['/', '\\']) {
+                        self.adapter_log.push(line.trim().to_owned());
+                    }
+                    continue;
+                }
                 // A stop can leave queued media observations behind, including EOF.
                 if self.current_file.is_empty() && event.event_id != mpv_event_id_MPV_EVENT_COMMAND_REPLY {
                     continue;
@@ -336,6 +377,7 @@ impl MpvController {
                     mpv_event_id_MPV_EVENT_COMMAND_REPLY if event.reply_userdata == SCREENSHOT_ID => {
                         self.screenshot_result = Some(event.error >= 0);
                     }
+                    mpv_event_id_MPV_EVENT_PLAYBACK_RESTART => self.restart_count += 1,
                     mpv_event_id_MPV_EVENT_FILE_LOADED => {
                         self.is_loaded = true;
                         // After stop, mpv may retain its pause setting without a change event.

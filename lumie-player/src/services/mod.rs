@@ -1,8 +1,11 @@
 pub mod export_service;
 pub mod ffmpeg_service;
+pub(crate) mod gpu_bench;
 pub mod hotkey_manager;
 pub mod mpv_controller;
 pub mod playback_coord;
+pub(crate) mod release_seek;
+pub(crate) mod seek_bench;
 pub mod settings_service;
 pub mod waveform_service;
 
