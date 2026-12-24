@@ -199,7 +199,7 @@ pub fn render_toolbar(
             parent,
             hotkeys,
             "Tools",
-            &[MenuItem::shortcut("Metadata", actions::TOGGLE_INSPECTOR)],
+            &[MenuItem::shortcut("Metadata", actions::TOGGLE_INSPECTOR), MenuItem::shortcut("Color Settings", actions::COLOR_SETTINGS)],
         )
         .or(command);
         command = command_menu(

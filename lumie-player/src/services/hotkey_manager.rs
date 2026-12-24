@@ -3,6 +3,7 @@ use egui::{Key, Modifiers};
 use crate::models::HotkeyBinding;
 
 pub mod actions {
+    pub const COLOR_SETTINGS: &str = "ColorSettings";
     pub const SCREENSHOT: &str = "Screenshot";
     pub const PLAY_PAUSE: &str = "PlayPause";
     pub const FRAME_STEP_FORWARD: &str = "FrameStepForward";
@@ -82,6 +83,8 @@ impl HotkeyManager {
         self.add(actions::EXPORT_AB, "Export A-B", "Media", "E", false, true, false);
         self.add(actions::SCREENSHOT, "Save Video Screenshot", "Media", "I", false, true, false);
 
+        self.add(actions::COLOR_SETTINGS, "Color Settings", "View", "C", false, true, false);
+
         // View & Audio
         self.add(actions::TOGGLE_FULLSCREEN, "Toggle Fullscreen", "View", "F", false, false, false);
         self.add(actions::TOGGLE_WAVEFORM, "Toggle Waveform", "View", "W", false, false, false);
@@ -143,6 +146,13 @@ impl HotkeyManager {
             }
         }
         map
+    }
+
+    /// egui-winit translates command+C into Copy, including Ctrl+Shift+C.
+    /// Only recover the explicitly assigned Color Settings action here.
+    pub fn color_clipboard_shortcut(&self, event: &egui::Event, modifiers: &Modifiers) -> bool {
+        matches!(event, egui::Event::Copy)
+            && self.match_event(Key::C, modifiers) == Some(actions::COLOR_SETTINGS)
     }
 
     pub fn match_event(&self, key: Key, modifiers: &Modifiers) -> Option<&str> {

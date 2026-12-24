@@ -33,3 +33,5 @@ pub use toolbar::{render_toolbar, ToolbarCommand};
 #[allow(unused_imports)]
 pub use video_viewport::{render_video_viewport, ViewportAction};
 pub use waveform_widget::{render_waveform, WaveformAction};
+
+pub mod color_dialog;

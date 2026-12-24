@@ -541,6 +541,9 @@ pub fn show_viewport_context_menu(zoom_pct: i32) -> u32 {
         AppendMenuW(hmenu, MF_STRING, 103, to_wide("Zoom In (+15%)").as_ptr());
         AppendMenuW(hmenu, MF_STRING, 104, to_wide("Zoom Out (-15%)").as_ptr());
 
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, ptr::null());
+        AppendMenuW(hmenu, MF_STRING, 105, to_wide("Color Settings...").as_ptr());
+
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
         let hwnd = GetForegroundWindow();
@@ -857,3 +860,56 @@ pub fn unregister_open_with() -> Result<String, String> {
 }
 
 
+
+/// Reports HDR state for the monitor hosting a video HWND.
+/// Unknown state fails closed for explicit HDR output.
+#[cfg(windows)]
+pub fn hdr_enabled(hwnd: isize) -> Option<bool> {
+    use windows_sys::Win32::Devices::Display::*;
+    use windows_sys::Win32::Graphics::Gdi::*;
+    unsafe {
+        let monitor = MonitorFromWindow(hwnd as _, MONITOR_DEFAULTTONEAREST);
+        let mut info: MONITORINFOEXW = std::mem::zeroed();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(monitor, &mut info.monitorInfo) == 0 { return None; }
+        // Retry if display configuration changes between sizing and querying.
+        for _ in 0..3 {
+            let (mut path_count, mut mode_count) = (0, 0);
+            if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut path_count, &mut mode_count) != 0 { return None; }
+            let mut paths = vec![std::mem::zeroed::<DISPLAYCONFIG_PATH_INFO>(); path_count as usize];
+            let mut modes = vec![std::mem::zeroed::<DISPLAYCONFIG_MODE_INFO>(); mode_count as usize];
+            let error = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut path_count, paths.as_mut_ptr(), &mut mode_count, modes.as_mut_ptr(), std::ptr::null_mut());
+            if error == 122 { continue; }
+            if error != 0 { return None; }
+            let mut matched = false;
+            for path in paths.iter().take(path_count as usize) {
+                let mut name: DISPLAYCONFIG_SOURCE_DEVICE_NAME = std::mem::zeroed();
+                name.header = DISPLAYCONFIG_DEVICE_INFO_HEADER { r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, size: std::mem::size_of_val(&name) as u32, adapterId: path.sourceInfo.adapterId, id: path.sourceInfo.id };
+                if DisplayConfigGetDeviceInfo(&mut name.header) != 0 || name.viewGdiDeviceName != info.szDevice { continue; }
+                matched = true;
+                // windows-sys 0.59 predates this SDK structure. Layout follows wingdi.h.
+                #[repr(C)]
+                struct AdvancedColorInfo2 {
+                    header: DISPLAYCONFIG_DEVICE_INFO_HEADER,
+                    flags: u32,
+                    encoding: i32,
+                    bits_per_channel: u32,
+                    active_mode: i32,
+                }
+                let mut color2: AdvancedColorInfo2 = std::mem::zeroed();
+                color2.header = DISPLAYCONFIG_DEVICE_INFO_HEADER { r#type: 15, size: std::mem::size_of_val(&color2) as u32, adapterId: path.targetInfo.adapterId, id: path.targetInfo.id };
+                if DisplayConfigGetDeviceInfo(&mut color2.header) == 0 {
+                    if color2.active_mode != 2 { return Some(false); }
+                    continue;
+                }
+                let mut color: DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO = std::mem::zeroed();
+                color.header = DISPLAYCONFIG_DEVICE_INFO_HEADER { r#type: DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO, size: std::mem::size_of_val(&color) as u32, adapterId: path.targetInfo.adapterId, id: path.targetInfo.id };
+                if DisplayConfigGetDeviceInfo(&mut color.header) != 0 { return None; }
+                // Legacy API conflates HDR with WCG. Reject WCG-only and policy-disabled modes.
+                if color.Anonymous.value & 0b1111 != 0b0011 { return Some(false); }
+            }
+            return if matched { Some(true) } else { None };
+        }
+        None
+    }
+}

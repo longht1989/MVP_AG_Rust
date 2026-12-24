@@ -8,6 +8,7 @@ use super::theme::{MONOKAI_BG, MONOKAI_FG};
 #[derive(Default)]
 pub struct ViewportAction {
     pub open_video_a: bool,
+    pub color_settings: bool,
     pub zoom_delta: Option<f64>,
     pub pan_delta: Option<(f64, f64)>,
     pub reset_zoom: bool,
@@ -65,6 +66,7 @@ pub fn render_video_viewport(
         let zoom_pct = (zoom_factor * 100.0).round() as i32;
         let cmd = crate::utils::platform::show_viewport_context_menu(zoom_pct);
         match cmd {
+            105 => action.color_settings = true,
             101 | 102 => action.reset_zoom = true,
             103 => action.zoom_delta = Some(1.15),
             104 => action.zoom_delta = Some(0.85),

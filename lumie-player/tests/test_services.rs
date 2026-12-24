@@ -749,3 +749,83 @@ fn compare_offset_shortcuts_can_be_reassigned_and_restored() {
     assert_eq!(restored.match_event(Key::ArrowLeft, &Modifiers::NONE), Some(FRAME_STEP_BACKWARD));
     assert_eq!(restored.match_event(Key::ArrowRight, &Modifiers::SHIFT), Some(SEEK_FORWARD_1S));
 }
+
+#[test]
+fn test_color_runtime_presets_and_reset() {
+    use lumie_player::models::color_settings::{ColorSettings, ColorSpace, ColorRange};
+    use std::time::{Duration, Instant};
+    let mut player = MpvController::new().unwrap();
+    player.pause().unwrap();
+    let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test_samples/sample_C_noaudio.mkv");
+    player.load_file(sample.to_str().unwrap()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !player.is_loaded {
+        assert!(Instant::now() < deadline, "Color test video failed to load");
+        player.poll_events();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let original_file = player.current_file.clone();
+    for input in ColorSpace::ALL {
+        for input_range in ColorRange::ALL {
+            let settings = ColorSettings { input, input_range, output: if matches!(input, ColorSpace::Pq | ColorSpace::Hlg | ColorSpace::Custom) { ColorSpace::Rec709 } else { input }, output_range: input_range, ..Default::default() };
+            player.apply_color(settings.clone()).unwrap_or_else(|error| panic!("{settings:?}: {error}"));
+            assert_eq!(player.color_settings, settings);
+            assert_eq!(player.current_file, original_file);
+        }
+    }
+    player.apply_color(ColorSettings::default()).unwrap();
+    assert!(player.is_paused);
+    player.apply_color(ColorSettings { input: ColorSpace::Rec709, output: ColorSpace::Srgb, ..Default::default() }).unwrap();
+    player.load_file(sample.to_str().unwrap()).unwrap();
+    assert_eq!(player.color_settings.input, ColorSpace::Auto);
+    assert_eq!(player.color_settings.output, ColorSpace::Srgb);
+}
+
+#[test]
+fn advanced_color_settings_validate_and_restore() {
+    use lumie_player::models::color_settings::*;
+    let mut player = MpvController::new().unwrap();
+    for tone_mapping in ToneMapping::ALL {
+        let settings = ColorSettings {
+            tone_mapping: *tone_mapping,
+            target_peak: 100,
+            output: ColorSpace::Custom,
+            custom_output: ColorDescription { primaries: Primaries::Bt709, transfer: Transfer::Gamma24, ..Default::default() },
+            ..Default::default()
+        };
+        player.apply_color(settings.clone()).unwrap();
+        assert_eq!(player.color_settings, settings);
+    }
+    let before = player.color_settings.clone();
+    let invalid = ColorSettings { icc_profile: "nonexistent-profile.icc".into(), ..Default::default() };
+    assert!(player.apply_color(invalid).is_err());
+    assert_eq!(player.color_settings, before);
+    assert!(player.apply_color(ColorSettings { output: ColorSpace::Pq, ..Default::default() }).is_err());
+    assert_eq!(player.color_settings, before);
+    let profile = PathBuf::from("C:/Windows/System32/spool/drivers/color/sRGB Color Space Profile.icm");
+    if profile.exists() {
+        player.apply_color(ColorSettings { icc_profile: profile.to_string_lossy().into_owned(), ..Default::default() }).unwrap();
+        player.apply_color(ColorSettings::default()).unwrap();
+    }
+}
+
+#[test]
+fn color_shortcut_handles_winit_copy_translation_and_rebinding() {
+    use egui::{Event, Key, Modifiers};
+    use lumie_player::services::hotkey_manager::{HotkeyManager, actions};
+    let mut manager = HotkeyManager::new();
+    assert_eq!(manager.match_event(Key::C, &Modifiers::ALT), Some(actions::COLOR_SETTINGS));
+    assert_eq!(manager.match_event(Key::C, &Modifiers::CTRL), None);
+    let chord = Modifiers { ctrl: true, shift: true, command: true, ..Modifiers::NONE };
+    manager.rebind(actions::COLOR_SETTINGS, Key::C, chord).unwrap();
+    assert!(manager.color_clipboard_shortcut(&Event::Copy, &chord));
+    assert!(!manager.color_clipboard_shortcut(&Event::Copy, &Modifiers::CTRL));
+    assert!(!manager.color_clipboard_shortcut(&Event::Cut, &chord));
+    manager.rebind(actions::COLOR_SETTINGS, Key::K, Modifiers::CTRL).unwrap();
+    assert!(!manager.color_clipboard_shortcut(&Event::Copy, &chord));
+    assert_eq!(manager.match_event(Key::K, &Modifiers::CTRL), Some(actions::COLOR_SETTINGS));
+    let custom = manager.export_custom();
+    let mut restored = HotkeyManager::new();
+    restored.load_custom(&custom);
+    assert_eq!(restored.match_event(Key::K, &Modifiers::CTRL), Some(actions::COLOR_SETTINGS));
+}

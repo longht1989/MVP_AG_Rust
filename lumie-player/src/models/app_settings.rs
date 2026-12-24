@@ -4,6 +4,7 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
+    pub color_output: super::color_settings::ColorSettings,
     pub show_waveform: bool,
     pub show_playlist: bool,
     pub default_volume: f64,
@@ -18,6 +19,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            color_output: Default::default(),
             show_waveform: true,
             show_playlist: true,
             default_volume: 100.0,

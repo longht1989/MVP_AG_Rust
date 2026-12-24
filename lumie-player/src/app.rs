@@ -122,6 +122,7 @@ pub struct LumieApp {
     settings_svc: SettingsService,
     hotkey_mgr: HotkeyManager,
     preview_export: Option<std::time::Instant>,
+    color_dialog: crate::ui::color_dialog::ColorDialog,
     export_dialog: export_dialog::ExportDialog,
     exporting: Option<ActiveExport>,
     exported: Option<(std::path::PathBuf, String)>,
@@ -130,6 +131,7 @@ pub struct LumieApp {
     async_rx: Receiver<AsyncEvent>,
     video_host: Option<VideoHost>,
     capture: Option<Vec<(bool, std::path::PathBuf)>>,
+    last_color_display_check: std::time::Instant,
     last_folder_sync_check: std::time::Instant,
     pending_initial_files: Vec<String>,
     scrub: Scrub,
@@ -196,6 +198,7 @@ impl LumieApp {
             settings_svc,
             hotkey_mgr,
             preview_export: None,
+            color_dialog: Default::default(),
             export_dialog: Default::default(),
             exporting: None,
             exported: None,
@@ -204,6 +207,7 @@ impl LumieApp {
             async_rx,
             video_host: None,
             capture: None,
+            last_color_display_check: std::time::Instant::now(),
             last_folder_sync_check: std::time::Instant::now(),
             pending_initial_files: Vec::new(),
             scrub: Scrub::default(),
@@ -220,6 +224,7 @@ impl LumieApp {
             match arg.as_str() {
                 "--export-dialog" => preview_export = true,
                 "--hotkeys" => app.state.show_hotkey_dialog = true,
+                "--color-settings" => app.color_dialog.open = true,
                 "--metadata" => app.state.show_metadata_dialog = true,
                 "--jump" => app.state.show_jump_dialog = true,
                 "--about" => app.state.show_about_dialog = true,
@@ -484,6 +489,7 @@ impl LumieApp {
     }
 
     fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.color_dialog.open { return; }
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             if self.state.recording_hotkey_action.is_some() {
                 self.state.recording_hotkey_action = None;
@@ -564,10 +570,16 @@ impl LumieApp {
 
         let events = ctx.input(|i| i.events.clone());
         for ev in events {
+            if !ctx.wants_keyboard_input()
+                && self.hotkey_mgr.color_clipboard_shortcut(&ev, &ctx.input(|i| i.modifiers))
+            {
+                self.execute_action(ctx, actions::COLOR_SETTINGS);
+                continue;
+            }
             if let egui::Event::Key { key, pressed: true, modifiers, repeat, .. } = ev {
                 let matched_action = self.hotkey_mgr.match_event(key, &modifiers).map(|s| s.to_string());
                 if let Some(action_id) = matched_action {
-                    if repeat && matches!(action_id.as_str(), actions::CLEAR_PLAYLIST | actions::SCREENSHOT | actions::TOGGLE_HOTKEYS | actions::EXPORT_AB) {
+                    if repeat && matches!(action_id.as_str(), actions::CLEAR_PLAYLIST | actions::SCREENSHOT | actions::TOGGLE_HOTKEYS | actions::EXPORT_AB | actions::COLOR_SETTINGS) {
                         continue;
                     }
                     self.execute_action(ctx, &action_id);
@@ -775,6 +787,7 @@ impl LumieApp {
             actions::TOGGLE_PLAYLIST => {
                 self.state.is_playlist_visible = !self.state.is_playlist_visible;
             }
+            actions::COLOR_SETTINGS => { self.color_dialog.open = true; }
             actions::TOGGLE_INSPECTOR => {
                 self.state.show_metadata_dialog = !self.state.show_metadata_dialog;
             }
@@ -998,6 +1011,20 @@ impl eframe::App for LumieApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.last_color_display_check.elapsed() >= std::time::Duration::from_secs(1) {
+            self.last_color_display_check = std::time::Instant::now();
+            for player in [&mut self.player_a, &mut self.player_b] {
+                if player.color_settings.hdr_output() && player.hdr_display_available() != Some(true) {
+                    let mut settings = player.color_settings.clone();
+                    settings.output = crate::models::color_settings::ColorSpace::Auto;
+                    settings.custom_output = Default::default();
+                    self.state.status_message = match player.apply_color(settings) {
+                        Ok(()) => "HDR display unavailable. Color output reset to Auto".into(),
+                        Err(error) => format!("HDR display changed: {error}"),
+                    };
+                }
+            }
+        }
         let compare_ready = self.player_a.is_loaded && self.player_b.is_loaded;
         self.player_a.poll_events();
         self.player_b.poll_events();
@@ -1237,6 +1264,11 @@ impl eframe::App for LumieApp {
                             bench.fail(&self.state.status_message);
                         }
                     }
+                }
+                for player in [&mut self.player_a, &mut self.player_b] {
+                    let mut defaults = self.settings_svc.current().color_output.clone();
+                    defaults.reset_input();
+                    if let Err(error) = player.apply_color(defaults) { self.state.status_message = format!("Color defaults: {error}"); }
                 }
                 if let Some(bench) = &mut self.gpu_bench {
                     bench.configure(&self.player_a, &self.player_b, self.pending_initial_files.len() > 1);
@@ -1502,6 +1534,7 @@ impl eframe::App for LumieApp {
             })
             .inner;
 
+        if vp_action.color_settings { self.color_dialog.open = true; }
         if vp_action.open_video_a {
             self.browse_file_a();
         }
@@ -1603,6 +1636,18 @@ impl eframe::App for LumieApp {
             }
         }
 
+        let color_defaults = self.color_dialog.show(ctx, is_embedded, &mut self.player_a, &mut self.player_b);
+        if let Some(message) = self.color_dialog.notification.take() {
+            self.state.status_message = message;
+            ctx.request_repaint();
+        }
+        if let Some(output) = color_defaults {
+            self.settings_svc.current_mut().color_output = output;
+            match self.settings_svc.save() {
+                Ok(()) => self.state.status_message.push_str(" | Output defaults saved"),
+                Err(error) => self.state.status_message = format!("Color settings applied. Could not save defaults: {error}"),
+            }
+        }
         render_metadata_dialog(
             ctx,
             &mut self.state.show_metadata_dialog,

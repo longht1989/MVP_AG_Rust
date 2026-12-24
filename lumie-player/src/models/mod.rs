@@ -11,3 +11,5 @@ pub use hotkey_binding::HotkeyBinding;
 pub use media_item::MediaItem;
 #[allow(unused_imports)]
 pub use media_metadata::MediaMetadata;
+
+pub mod color_settings;

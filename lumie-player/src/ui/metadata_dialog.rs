@@ -79,6 +79,17 @@ pub fn render_metadata_dialog(
                     ui.label(meta_b.map(|m| m.pixel_format.as_str()).unwrap_or("---"));
                     ui.end_row();
 
+                    for (label, key) in [("Color Primaries", "color_primaries"), ("Color Transfer", "color_transfer"), ("Color Matrix", "color_space"), ("Color Range", "color_range")] {
+                        ui.label(label);
+                        for meta in [meta_a, meta_b] {
+                            let value = meta.and_then(|meta| serde_json::from_str::<serde_json::Value>(&meta.raw_json).ok())
+                                .and_then(|json| json["streams"].as_array()?.iter().find(|stream| stream["codec_type"] == "video")?[key].as_str().map(str::to_owned))
+                                .unwrap_or_else(|| "Unknown".into());
+                            ui.label(value);
+                        }
+                        ui.end_row();
+                    }
+
                     // Total Frames
                     ui.label("Total Frames");
                     ui.label(meta_a.map(|m| m.total_frames.to_string()).unwrap_or_else(|| "---".to_string()));

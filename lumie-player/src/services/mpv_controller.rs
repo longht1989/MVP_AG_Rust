@@ -6,6 +6,8 @@ use crate::utils::error::{LumieError, Result};
 const SCREENSHOT_ID: u64 = 100;
 
 pub struct MpvController {
+    pub color_settings: crate::models::color_settings::ColorSettings,
+    hdr_display_cache: std::sync::Mutex<Option<(std::time::Instant, Option<bool>)>>,
     handle: *mut mpv_handle,
     pub is_loaded: bool,
     pub is_paused: bool,
@@ -59,6 +61,8 @@ impl MpvController {
 
             Ok(Self {
                 handle,
+                hdr_display_cache: Default::default(),
+                color_settings: Default::default(),
                 is_loaded: false,
                 is_paused: true,
                 duration: 0.0,
@@ -79,11 +83,63 @@ impl MpvController {
         }
     }
 
+    pub fn apply_color(&mut self, settings: crate::models::color_settings::ColorSettings) -> Result<()> {
+        if settings == self.color_settings { return Ok(()); }
+        settings.validate().map_err(LumieError::InvalidOperation)?;
+        if settings.hdr_output() && self.hdr_display_available() != Some(true) {
+            return Err(LumieError::InvalidOperation("Enable Windows HDR on this display before selecting PQ output".into()));
+        }
+        let old = self.color_settings.clone();
+        let rgb = self.property_text("video-params/colormatrix").as_deref() == Some("rgb");
+        let apply = |this: &Self, value: &crate::models::color_settings::ColorSettings| -> Result<()> {
+            this.set_str_property("target-prim", value.output_primaries())?;
+            this.set_str_property("target-trc", value.output_transfer())?;
+            this.set_str_property("video-output-levels", value.output_range.value())?;
+            this.set_str_property("tone-mapping", value.tone_mapping.value())?;
+            this.set_str_property("target-peak", &if value.target_peak == 0 { "auto".into() } else { value.target_peak.to_string() })?;
+            this.set_str_property("icc-profile", &value.icc_profile)?;
+            if let Some(filter) = value.filter(rgb) {
+                this.command_string(&format!("vf add {}", filter))?;
+            } else if this.color_settings.filter(rgb).is_some() {
+                this.command_string("vf remove @lumie_color")?;
+            }
+            Ok(())
+        };
+        if let Err(error) = apply(self, &settings) {
+            // Restore every property after a partially applied update.
+            if settings.filter(rgb).is_some() && old.filter(rgb).is_none() {
+                let _ = self.command_string("vf remove @lumie_color");
+            }
+            if let Err(rollback) = apply(self, &old) {
+                return Err(LumieError::InvalidOperation(format!("{error}; rollback failed: {rollback}")));
+            }
+            return Err(error);
+        }
+        self.color_settings = settings;
+        Ok(())
+    }
+
+    pub fn hdr_display_available(&self) -> Option<bool> {
+        let mut cache = self.hdr_display_cache.lock().ok()?;
+        if let Some((time, value)) = *cache {
+            if time.elapsed() < std::time::Duration::from_secs(1) { return value; }
+        }
+        let hwnd = self.property_text("wid")?.parse::<isize>().ok()?;
+        if hwnd <= 0 { return None; }
+        let value = crate::utils::platform::hdr_enabled(hwnd);
+        *cache = Some((std::time::Instant::now(), value));
+        value
+    }
+
     pub fn raw_handle(&self) -> *mut mpv_handle {
         self.handle
     }
 
     pub fn load_file(&mut self, path: &str) -> Result<()> {
+        if self.color_settings.filter(false).is_some() {
+            self.command_string("vf remove @lumie_color")?;
+        }
+        self.color_settings.reset_input();
         let normalized = path.replace('\\', "/");
         let cmd = format!("loadfile \"{}\" replace", normalized);
         self.command_string(&cmd)?;
