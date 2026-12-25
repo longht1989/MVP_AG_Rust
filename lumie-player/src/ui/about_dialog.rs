@@ -25,7 +25,7 @@ pub fn render_about_dialog(
         // App Meta
         ui.horizontal(|ui| {
             ui.label(RichText::new("LumiePlayer").strong().size(16.0).color(MONOKAI_FG));
-            ui.label(RichText::new("v0.2.1 (Native Rust Edition)").color(MONOKAI_MUTED));
+            ui.label(RichText::new("v0.2.2 (Native Rust Edition)").color(MONOKAI_MUTED));
         });
         ui.label("Ứng dụng xem trước và so sánh video chất lượng cao theo từng frame (Frame-by-Frame).");
         ui.add_space(4.0);

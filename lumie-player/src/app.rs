@@ -709,6 +709,24 @@ impl LumieApp {
                     self.export_dialog.open = true;
                 }
             }
+            actions::COPY_CURRENT_TIME => {
+                // Use the same primary timeline and frame numbering as the controls.
+                let player = if self.state.file_a.is_some() {
+                    &self.player_a
+                } else if self.state.is_compare_mode && self.state.file_b.is_some() {
+                    &self.player_b
+                } else {
+                    return;
+                };
+                if !player.is_loaded { return; }
+                let value = if self.state.time_display_format == "Frames" {
+                    crate::utils::timecode::calculate_frame(player.time_pos, player.fps).to_string()
+                } else {
+                    crate::utils::timecode::format_timecode(player.time_pos)
+                };
+                ctx.copy_text(value.clone());
+                self.state.status_message = format!("Copied: {value}");
+            }
             actions::SCREENSHOT => self.capture_frames(),
             actions::PLAY_PAUSE => {
                 let _ = self.coordinator.toggle_play_pause(&mut self.player_a, &mut self.player_b);
@@ -1534,6 +1552,9 @@ impl eframe::App for LumieApp {
             })
             .inner;
 
+        if vp_action.copy_current_time {
+            self.execute_action(ctx, actions::COPY_CURRENT_TIME);
+        }
         if vp_action.color_settings { self.color_dialog.open = true; }
         if vp_action.open_video_a {
             self.browse_file_a();

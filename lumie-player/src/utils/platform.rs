@@ -535,6 +535,8 @@ pub fn show_viewport_context_menu(zoom_pct: i32) -> u32 {
         AppendMenuW(hmenu, MF_SEPARATOR, 0, ptr::null());
 
         // Actions
+        AppendMenuW(hmenu, MF_STRING, 106, to_wide("Copy Current Time").as_ptr());
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, ptr::null());
         AppendMenuW(hmenu, MF_STRING, 101, to_wide("Reset Zoom (100%)").as_ptr());
         AppendMenuW(hmenu, MF_STRING, 102, to_wide("Fit Video to Preview").as_ptr());
         AppendMenuW(hmenu, MF_SEPARATOR, 0, ptr::null());

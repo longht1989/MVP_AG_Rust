@@ -51,6 +51,7 @@
 | `F1` | Keyboard Shortcuts |
 | `Ctrl + N` | Xóa playlist, đóng video A/B và ngừng theo dõi thư mục. Giữ nguyên file trên đĩa. |
 | `Alt + E` | Export A–B |
+| `Alt + T` | Copy Current Time theo chế độ Frames hoặc Timecode. Có trong context menu viewport, cho phép gán lại qua F1. |
 | `Alt + ←` / `Alt + →` | Compare và Split, giảm / tăng Offset B 1F |
 | `Alt + Shift + ←` / `Alt + Shift + →` | Compare và Split, giảm / tăng Offset B 10F |
 | `Ctrl + ←` | Di chuyển về đầu video (hoặc điểm Loop A nếu đang bật Loop) |

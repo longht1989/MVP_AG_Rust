@@ -4,6 +4,7 @@ use crate::models::HotkeyBinding;
 
 pub mod actions {
     pub const COLOR_SETTINGS: &str = "ColorSettings";
+    pub const COPY_CURRENT_TIME: &str = "CopyCurrentTime";
     pub const SCREENSHOT: &str = "Screenshot";
     pub const PLAY_PAUSE: &str = "PlayPause";
     pub const FRAME_STEP_FORWARD: &str = "FrameStepForward";
@@ -81,6 +82,7 @@ impl HotkeyManager {
 
         self.add(actions::CLEAR_PLAYLIST, "Clear Playlist and Close Videos", "Media", "N", true, false, false);
         self.add(actions::EXPORT_AB, "Export A-B", "Media", "E", false, true, false);
+        self.add(actions::COPY_CURRENT_TIME, "Copy Current Time", "Media", "T", false, true, false);
         self.add(actions::SCREENSHOT, "Save Video Screenshot", "Media", "I", false, true, false);
 
         self.add(actions::COLOR_SETTINGS, "Color Settings", "View", "C", false, true, false);
