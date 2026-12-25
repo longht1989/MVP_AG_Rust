@@ -134,3 +134,5 @@ MVP_AG_Rust/
 Bản quyền © 2026 các tác giả LumiePlayer. LumiePlayer được cấp phép theo GNU General Public License phiên bản 3 hoặc mới hơn (GPL-3.0-or-later). [Toàn văn GPLv3](LICENSE)
 
 Các thành phần bên thứ ba được cấp phép theo điều khoản riêng. [Giấy phép bên thứ ba](THIRD_PARTY_LICENSES.md)
+
+Ô thời gian trên thanh điều khiển hỗ trợ nhấp trái để Copy Current Time, nhấp phải để Jump to Timecode / Frame.

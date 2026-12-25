@@ -51,10 +51,13 @@ pub fn render_playback_controls(
                 },
             )
             .inner;
-        if time_button
-            .on_hover_text("Jump to timecode or frame")
-            .clicked()
-        {
+        let time_button = time_button.on_hover_text(
+            "Left click: Copy Current Time
+Right click: Jump to timecode or frame",
+        );
+        if time_button.clicked() {
+            command = Some(PlaybackCommand::Shortcut(actions::COPY_CURRENT_TIME));
+        } else if time_button.secondary_clicked() {
             command = Some(PlaybackCommand::Shortcut(actions::JUMP_TO_TIMECODE));
         }
 
